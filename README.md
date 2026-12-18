@@ -66,10 +66,11 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
    - Pantalla de Proyección (OBS Studio): `http://localhost:3000/display`
    - Modo Ceremonia de Premiación: `http://localhost:3000/display/ceremony`
 
-3. **Verificación de tipos y linting**:
+3. **Verificación de tipos, pruebas y linting**:
    ```bash
    npm run typecheck
    npm run lint
+   npm run test
    ```
 
 4. **Compilación para producción**:
@@ -84,9 +85,16 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 
 ---
 
+## 📖 Documentación Adicional
+
+- [Arquitectura del Sistema](docs/ARCHITECTURE.md)
+- [Reglas de Puntuación y Dominio](docs/SCORING_RULES.md)
+
+---
+
 ## 📊 Estado del Desarrollo
 
 - [x] **Etapa 1**: Estructura modular inicial, configuración de TypeScript estricto, Tailwind CSS, React Router, Framer Motion y separación de entornos `/admin` y `/display`.
 - [x] **Etapa 2**: Interfaz visual inicial, navegación administrativa (`/admin`, `/admin/history`, `/admin/settings`), pantalla de proyección independiente para OBS Studio (`/display`), componentes reutilizables (pantalla de carga, estados vacíos, modal, tarjetas métricas) y datos ficticios de prueba.
-- [ ] **Etapa 3**: Motor de estado persistente (offline-first con LocalStorage) y sincronización entre pestañas.
-- [ ] **Etapa 4**: Autenticación, control de accesos por roles fijos y ceremonia de premiación interactiva.
+- [x] **Etapa 3**: Modelo de grupos (6-10 grupos, estado activo), modelo de movimientos, lógica central de puntuación (valores positivos, negativos sin saldo mínimo, operaciones rápidas y globales), resolución matemática de empates, protocolo de reversión (deshacer con validación), pruebas unitarias con Vitest y documentación en `docs/SCORING_RULES.md`.
+- [ ] **Etapa 4**: Persistencia en tiempo real (offline-first con sincronización) y ceremonia de premiación interactiva.

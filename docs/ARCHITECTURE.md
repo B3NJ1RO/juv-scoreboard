@@ -36,17 +36,24 @@ La estructura del código fuente (`src/`) se encuentra estrictamente organizada 
 juv-scoreboard/
 ├── public/                 # Recursos estáticos (favicons, assets públicos)
 ├── docs/                   # Documentación técnica de arquitectura y diseño
-│   └── ARCHITECTURE.md     # Documento de arquitectura inicial
+│   ├── ARCHITECTURE.md     # Documento de arquitectura técnica
+│   └── SCORING_RULES.md    # Especificación de reglas de puntuación y cálculo
+├── tests/                  # Pruebas unitarias de dominio con Vitest
+│   ├── group/              # Pruebas de reglas de grupos (6-10, unicidad, estado)
+│   └── scoring/            # Pruebas de puntuación, empates, saldos negativos y deshacer
 ├── src/
+│   ├── domain/             # Lógica central pura de negocio (independiente de la UI)
+│   │   ├── group/          # Validadores y reglas de configuración de grupos
+│   │   └── scoring/        # Motor de cálculo, empates, ranking y protocolo de reversión
 │   ├── components/         # Componentes de UI reutilizables
-│   │   ├── common/         # Componentes transversales (Button, Card, Badge, etc.)
+│   │   ├── common/         # Componentes transversales (Button, Card, Badge, Modal, etc.)
 │   │   ├── admin/          # Componentes específicos de la consola administrativa
 │   │   └── display/        # Componentes específicos de la pantalla de proyección
 │   ├── layouts/            # Estructuras visuales (shells) por contexto
 │   │   ├── AdminLayout.tsx # Layout administrativo con barra de herramientas y estado
 │   │   └── DisplayLayout.tsx # Layout de proyección inmersivo y sin distracciones
 │   ├── pages/              # Vistas de la aplicación asociadas a rutas
-│   │   ├── admin/          # Subvistas administrativas (Dashboard, Settings)
+│   │   ├── admin/          # Subvistas administrativas (Dashboard, History, Settings)
 │   │   ├── display/        # Subvistas de proyección (Scoreboard, Ceremony)
 │   │   ├── HomePage.tsx    # Portal de acceso / navegación principal
 │   │   └── NotFoundPage.tsx# Manejo de error 404
@@ -56,12 +63,13 @@ juv-scoreboard/
 │   │   └── storage.ts      # Adaptador de almacenamiento offline-first
 │   ├── types/              # Definición de tipos e interfaces TypeScript estrictas
 │   │   ├── auth.ts         # Roles fijos: Superadmin, Admin, Helper, Observer
-│   │   ├── group.ts        # Entidad Group y restricciones
-│   │   ├── score.ts        # Registro de puntos, acciones rápidas y payloads
+│   │   ├── group.ts        # Entidad Group (con isActive) y validaciones
+│   │   ├── score.ts        # ScoreMovement, RankedGroup, operaciones rápidas y reversión
 │   │   └── ceremony.ts     # Posiciones, empates compartidos y fases de podio
 │   ├── utils/              # Constantes y formateadores reutilizables
 │   │   ├── constants.ts    # Límites (6-10 grupos, acciones 10/50/100, colores)
-│   │   └── formatters.ts   # Formato numérico y de fechas/horas
+│   │   ├── formatters.ts   # Formato numérico y de fechas/horas
+│   │   └── mockData.ts     # Datos ficticios para desarrollo y visualización
 │   ├── styles/             # Configuración y capas de estilo globales
 │   │   └── index.css       # Directivas base de Tailwind CSS
 │   ├── App.tsx             # Configuración central del árbol de rutas

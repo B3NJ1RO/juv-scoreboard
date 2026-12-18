@@ -2,10 +2,16 @@ export interface Group {
   id: string;
   name: string;
   color: string;
-  order: number;
+  isActive: boolean;
+  order?: number;
   score: number;
-  createdAt: string;
-  updatedAt: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
-export type GroupInput = Omit<Group, 'id' | 'score' | 'createdAt' | 'updatedAt'>;
+export type GroupInput = Omit<Group, 'id' | 'createdAt' | 'updatedAt'>;
+
+export interface GroupValidationResult {
+  isValid: boolean;
+  errors: string[];
+}

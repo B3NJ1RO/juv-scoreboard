@@ -64,8 +64,9 @@ export const AdminDashboardPage: React.FC = () => {
   // Confirm undo simulation
   const handleConfirmUndo = () => {
     if (selectedEntryToUndo) {
+      const points = selectedEntryToUndo.entry.points ?? selectedEntryToUndo.entry.delta ?? 0;
       setFeedbackMessage(
-        `Movimiento revertido: Se deshizo la asignación de ${selectedEntryToUndo.entry.delta} pts a "${selectedEntryToUndo.groupName}"`
+        `Movimiento revertido: Se deshizo la asignación de ${points} pts a "${selectedEntryToUndo.groupName}"`
       );
       setTimeout(() => setFeedbackMessage(null), 3500);
     }
@@ -300,9 +301,9 @@ export const AdminDashboardPage: React.FC = () => {
               <div className="flex justify-between">
                 <span className="text-slate-400">Puntaje aplicado:</span>
                 <span className="font-mono font-bold text-indigo-400">
-                  {selectedEntryToUndo.entry.delta > 0
-                    ? `+${selectedEntryToUndo.entry.delta}`
-                    : selectedEntryToUndo.entry.delta}{' '}
+                  {(selectedEntryToUndo.entry.points ?? selectedEntryToUndo.entry.delta ?? 0) > 0
+                    ? `+${selectedEntryToUndo.entry.points ?? selectedEntryToUndo.entry.delta ?? 0}`
+                    : (selectedEntryToUndo.entry.points ?? selectedEntryToUndo.entry.delta ?? 0)}{' '}
                   pts
                 </span>
               </div>
@@ -312,7 +313,7 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Registrado por:</span>
-                <span className="text-slate-300">{selectedEntryToUndo.entry.appliedBy}</span>
+                <span className="text-slate-300">{selectedEntryToUndo.entry.responsibleUser ?? selectedEntryToUndo.entry.appliedBy}</span>
               </div>
             </div>
 

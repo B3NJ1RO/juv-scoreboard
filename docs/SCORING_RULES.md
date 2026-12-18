@@ -1,0 +1,104 @@
+# Reglas de Puntuación y Dominio - Scoreboard Juvenil
+
+Este documento establece las especificaciones técnicas, reglas de negocio y algoritmos de cálculo para el sistema de puntuación del proyecto **Scoreboard Juvenil** (Etapa 3).
+
+---
+
+## 1. Modelo de Grupos
+
+Cada grupo participante en el evento se modela con los siguientes atributos:
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---|---|
+| `id` | `string` | Sí | Identificador único alfanumérico (ej. `grp-1`). |
+| `name` | `string` | Sí | Nombre representativo del grupo (debe ser único entre grupos activos). |
+| `color` | `string` | Sí | Color distintivo en formato hexadecimal válido (ej. `#3b82f6`). |
+| `isActive` | `boolean` | Sí | Estado del grupo en la competencia (permite habilitar o deshabilitar sin borrar datos). |
+| `score` | `number` | Calculado | Puntuación acumulada agregada a partir del historial de movimientos activos. |
+| `order` | `number` | Opcional | Orden de presentación o visualización preferente. |
+
+### Restricción de Cantidad de Grupos
+- **Rango Permitido**: Mínimo **6** y máximo **10** grupos.
+- El sistema valida que la cantidad de grupos configurados para la competencia se mantenga estrictamente dentro de este intervalo `[6, 10]`, garantizando la paridad del evento y el diseño visual de pantalla completa para OBS Studio.
+
+---
+
+## 2. Modelo de Movimientos (Transacciones de Puntos)
+
+Cada alteración de puntuación se registra como una transacción inmutable en el historial:
+
+| Campo | Tipo | Requerido | Descripción |
+|---|---|---|---|
+| `id` | `string` | Sí | Identificador único del movimiento (ej. `mov-uuid`). |
+| `groupId` | `string` | Sí | Identificador del grupo que recibe la bonificación o penalización. |
+| `points` | `number` | Sí | Cantidad de puntos a sumar (positivo) o restar (negativo). |
+| `operationType` | `ScoreOperationType` | Sí | Tipo de operación: `'quick'`, `'custom'`, `'bulk'`, o `'undo'`. |
+| `responsibleUser` | `string` | Sí | Nombre o identificador del usuario que realizó la acción. |
+| `timestamp` | `string` | Sí | Fecha y hora de la transacción en formato ISO 8601 UTC. |
+| `reason` | `string` | No (Opcional) | **No se exige justificación ni motivo** para registrar movimientos (Requisito 9). |
+| `undone` | `boolean` | Sí | Bandera que indica si el movimiento fue revertido. |
+| `undoneAt` | `string` | Opcional | Fecha y hora en la que se revirtió el movimiento. |
+| `undoneBy` | `string` | Opcional | Usuario que confirmó la reversión. |
+
+---
+
+## 3. Tipos de Operación y Reglas de Puntuación
+
+### 3.1 Operaciones Rápidas (`quick`)
+- Botones de un clic para agilizar la interacción en juegos en vivo:
+  - **Incrementos**: `+10`, `+50`, `+100` puntos.
+  - **Decrementos**: `-10`, `-50`, `-100` puntos.
+
+### 3.2 Operaciones Personalizadas (`custom`)
+- Permiten ingresar cualquier valor entero, positivo o negativo, según dinámicas especiales o decisiones de jueces.
+
+### 3.3 Operaciones Globales (`bulk`)
+- Permiten aplicar una bonificación o penalización a **todos los grupos activos simultáneamente**.
+- Se genera un movimiento individual por cada grupo para preservar la trazabilidad granular en el historial de auditoría.
+
+### 3.4 Puntuaciones Negativas y Saldo Mínimo
+- **Sin límite inferior**: El sistema **no impone un saldo mínimo ni piso de cero** (Requisito 5).
+- Si un grupo tiene 0 puntos y recibe `-50 pts`, su puntuación es `-50 pts`.
+- Las clasificaciones, gráficos y tablas de posiciones admiten y visualizan valores negativos con exactitud matemática.
+
+---
+
+## 4. Cálculo Automático de Puntuaciones
+
+La puntuación total de un grupo $G$ en cualquier instante $t$ se calcula mediante la sumatoria de todos los movimientos dirigidos a $G$ que **no hayan sido revertidos**:
+
+$$\text{Puntaje}(G) = \sum_{m \in M,\; m.\text{groupId} = G.\text{id},\; m.\text{undone} = \text{false}} m.\text{points}$$
+
+- **Idempotencia y Determinismo**: El estado actual se deriva puramente del registro cronológico de transacciones.
+
+---
+
+## 5. Resolución de Empates (Clasificación de Competencia)
+
+El sistema implementa el algoritmo estándar de clasificación deportiva o de competencia (**"1224" ranking**):
+
+1. Los grupos activos se ordenan descendentemente por su puntuación acumulada.
+2. Si dos o más grupos tienen exactamente la misma puntuación:
+   - **Comparten la misma posición/rango** (ej. si dos grupos empatan con 800 pts en el primer lugar, ambos reciben el rango `1°`).
+   - Se activan las propiedades `isTied: true` y `tiedWithGroupIds: [...]` para renderizar el badge visual de *"Empate"* en `/display` y `/admin`.
+   - El siguiente grupo en la lista **salta los puestos ocupados** (en el ejemplo anterior, el siguiente grupo recibe el rango `3°`, no el `2°`).
+3. En caso de empate en puntuación, el criterio secundario de visualización mantiene el orden alfabético para estabilidad en el renderizado de UI.
+
+---
+
+## 6. Protocolo de Reversión (Deshacer)
+
+Para evitar errores humanos en la consola de control de puntos:
+1. **Validación de Existencia**: El movimiento debe existir en el historial.
+2. **Prevención de Doble Deshacer**: Un movimiento con `undone: true` no puede volver a revertirse.
+3. **Inmutabilidad**: El movimiento original no se borra; se actualiza con `undone = true`, `undoneAt` y `undoneBy`, garantizando auditoría completa.
+4. **Recálculo Instantáneo**: La función `calculateGroupScores` excluye inmediatamente el movimiento revertido, actualizando el ranking en tiempo real.
+
+---
+
+## 7. Desacoplamiento de la Lógica de Negocio
+
+Toda la lógica de dominio reside en `src/domain/`:
+- `src/domain/scoring/scoringEngine.ts`: Funciones puras de cálculo de puntuaciones, clasificación, creación de movimientos y validación de reversión.
+- `src/domain/group/groupValidator.ts`: Funciones puras para validación de grupos y rangos permitidos (6-10).
+- **Cero acoplamiento a React o a la UI**: El motor puede ejecutarse en el cliente, en pruebas unitarias con Vitest o en un entorno Node/Edge sin dependencias de componentes gráficos.

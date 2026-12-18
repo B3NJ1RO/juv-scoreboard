@@ -50,7 +50,7 @@ export const HistoryFeedAdmin: React.FC<HistoryFeedAdminProps> = ({
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-slate-200 truncate">{groupName}</span>
-                  <ScoreBadge delta={entry.delta} size="sm" />
+                  <ScoreBadge delta={entry.points ?? entry.delta ?? 0} size="sm" />
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-slate-400 mt-0.5">
                   <span className="truncate max-w-[140px] sm:max-w-[200px]">

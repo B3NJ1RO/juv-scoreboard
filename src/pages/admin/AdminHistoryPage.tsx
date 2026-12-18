@@ -25,8 +25,9 @@ export const AdminHistoryPage: React.FC = () => {
   const handleConfirmUndo = () => {
     if (selectedEntry) {
       const group = groupMap.get(selectedEntry.groupId);
+      const points = selectedEntry.points ?? selectedEntry.delta ?? 0;
       setFeedback(
-        `Se ha revertido el movimiento de ${selectedEntry.delta} pts para "${group ? group.name : 'Grupo'}"`
+        `Se ha revertido el movimiento de ${points} pts para "${group ? group.name : 'Grupo'}"`
       );
       setTimeout(() => setFeedback(null), 3000);
     }
@@ -123,13 +124,13 @@ export const AdminHistoryPage: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <ScoreBadge delta={entry.delta} size="sm" />
+                        <ScoreBadge delta={entry.points ?? entry.delta ?? 0} size="sm" />
                       </td>
                       <td className="py-3.5 px-4 text-slate-300 max-w-xs truncate">
-                        {entry.reason || 'Puntos rápidos sin descripción'}
+                        {entry.reason || 'Sin motivo registrado'}
                       </td>
                       <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
-                        {entry.appliedBy}
+                        {entry.responsibleUser ?? entry.appliedBy}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
                         {!entry.undone ? (
