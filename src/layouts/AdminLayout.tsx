@@ -6,7 +6,7 @@ import { Badge } from '@/components/common/Badge';
 import { useAuth } from '@/hooks';
 
 export const AdminLayout: React.FC = () => {
-  const { role, setSimulatedRole } = useAuth();
+  const { role, user, isConfigured, setSimulatedRole, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
 
@@ -14,6 +14,7 @@ export const AdminLayout: React.FC = () => {
     { to: '/admin', label: 'Control de Puntos', end: true, icon: '⚡' },
     { to: '/admin/history', label: 'Historial & Auditoría', end: false, icon: '📜' },
     { to: '/admin/settings', label: 'Configuración de Grupos', end: false, icon: '⚙️' },
+    { to: '/admin/status', label: 'Sistema', end: false, icon: '🛰️' },
   ];
 
   return (
@@ -37,22 +38,41 @@ export const AdminLayout: React.FC = () => {
               </span>
             </Link>
 
-            {/* Role indicator selector (mocked for visualization) */}
-            <div className="hidden sm:flex items-center gap-1.5 ml-2">
-              <span className="text-xs text-slate-400">Rol:</span>
-              <select
-                value={role}
-                onChange={(e) => setSimulatedRole(e.target.value as UserRole)}
-                className="bg-slate-800 text-indigo-300 border border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                title="Simular visualización por rol"
-              >
-                {USER_ROLES.map((r) => (
-                  <option key={r} value={r} className="bg-slate-900 text-white">
-                    {r}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {isConfigured ? (
+              /* Modo conectado: rol real proveniente de Supabase Auth / profiles */
+              <div className="hidden sm:flex items-center gap-2 ml-2">
+                <Badge variant="info">{role}</Badge>
+                {user?.email && (
+                  <span className="text-xs text-slate-400 max-w-[180px] truncate" title={user.email}>
+                    {user.email}
+                  </span>
+                )}
+                <button
+                  onClick={() => void signOut()}
+                  className="text-xs px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors cursor-pointer"
+                  title="Cerrar sesión"
+                >
+                  Salir
+                </button>
+              </div>
+            ) : (
+              /* Modo demo (sin Supabase configurado): selector visual de rol */
+              <div className="hidden sm:flex items-center gap-1.5 ml-2">
+                <span className="text-xs text-slate-400">Rol:</span>
+                <select
+                  value={role}
+                  onChange={(e) => setSimulatedRole(e.target.value as UserRole)}
+                  className="bg-slate-800 text-indigo-300 border border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+                  title="Simular visualización por rol (modo demo)"
+                >
+                  {USER_ROLES.map((r) => (
+                    <option key={r} value={r} className="bg-slate-900 text-white">
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {/* Desktop Navigation */}
@@ -118,8 +138,20 @@ export const AdminLayout: React.FC = () => {
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-slate-800 px-4 py-3 bg-slate-900/95 space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <span className="text-xs text-slate-400">Rol activo:</span>
-              <Badge variant="info">{role}</Badge>
+              <span className="text-xs text-slate-400">
+                {isConfigured ? 'Sesión:' : 'Rol activo (demo):'}
+              </span>
+              <div className="flex items-center gap-2">
+                <Badge variant="info">{isConfigured ? user?.email ?? role : role}</Badge>
+                {isConfigured && (
+                  <button
+                    onClick={() => void signOut()}
+                    className="text-xs px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700"
+                  >
+                    Salir
+                  </button>
+                )}
+              </div>
             </div>
             {navLinks.map((link) => (
               <NavLink
@@ -145,19 +177,35 @@ export const AdminLayout: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        {!isConfigured && (
+          <div className="mb-6 p-3 rounded-xl bg-amber-950/50 border border-amber-800/70 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <span>
+              <strong>Modo demo:</strong> Supabase no está configurado; se muestran datos ficticios.
+            </span>
+            <Link to="/login" className="font-semibold text-amber-100 hover:text-white underline">
+              Ver cómo conectar Supabase →
+            </Link>
+          </div>
+        )}
         <Outlet />
       </main>
 
       {/* Footer */}
       <footer className="border-t border-slate-900 bg-slate-950 py-4 px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
         <div className="flex items-center gap-2">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]" />
-          <span>Servidor Local Operativo</span>
+          <span
+            className={`w-2 h-2 rounded-full ${
+              isConfigured
+                ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]'
+                : 'bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.8)]'
+            }`}
+          />
+          <span>{isConfigured ? 'Supabase conectado' : 'Modo demo (sin Supabase)'}</span>
           <span className="text-slate-700">&bull;</span>
           <span>Ruta actual: <code className="text-slate-400">{location.pathname}</code></span>
         </div>
         <div>
-          Scoreboard Juvenil &bull; Etapa 2: Layouts &amp; Navegación
+          Scoreboard Juvenil &bull; Etapa 4: Supabase Auth, Base de Datos &amp; Realtime
         </div>
       </footer>
     </div>

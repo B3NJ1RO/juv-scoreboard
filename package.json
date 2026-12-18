@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "verify:supabase": "node --env-file=.env.local scripts/verify-supabase.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },

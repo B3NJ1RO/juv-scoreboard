@@ -124,4 +124,16 @@ RLS está activado en las 5 tablas de la aplicación:
 3. **Exclusiones de Git (`.gitignore`)**:
    - Bloquea `.env`, `.env.local`, `.env.*.local`.
 4. **Verificación en Ejecución (`src/services/supabase/client.ts`)**:
-   - Contiene un detector en tiempo de arranque que analiza el payload JWT de la clave configurada. Si detecta `"role": "service_role"`, interrumpe la ejecución arrojando una excepción crítica.
+   - Contiene un detector en tiempo de arranque que analiza la clave configurada: rechaza claves nuevas `sb_secret_...` y también payloads JWT con `"role": "service_role"`, interrumpiendo la ejecución con una excepción crítica. Solo se acepta la clave pública `anon` o `publishable`.
+
+---
+
+## 7. Privilegios Explícitos de API y Verificación
+
+- **Defensa en profundidad**: además de RLS, `supabase/schema.sql` (sección 11) y la migración `20261218000004_api_grants.sql` revocan privilegios por defecto y otorgan permisos explícitos.
+- **`anon`**: solo `GRANT SELECT` sobre `competitions`, `groups`, `score_movements` y `competition_results` para permitir la proyección pública `/display` sin login. Sin acceso a `profiles` ni escritura en ninguna tabla.
+- **`authenticated`**: puede leer las tablas de evento y `profiles`; las mutaciones quedan acotadas por las políticas RLS y los triggers. Los `GRANT` de escritura no otorgan permisos por sí mismos sin una política RLS que los permita.
+- **Funciones helper de RLS**: `EXECUTE` revocado para `PUBLIC` y `anon`, concedido solo a `authenticated`.
+- **Funciones de trigger**: `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`; solo PostgreSQL las ejecuta al disparar los triggers, por lo que no son invocables vía API/RPC.
+- **Detección de escalación**: aunque un usuario `authenticated` reciba permisos de escritura, no puede modificar `role` en `profiles` salvo que sea `Superadmin` (trigger `enforce_profile_role_protection` + política RLS).
+- **Verificación automática**: `npm run verify:supabase` usa solo `VITE_SUPABASE_ANON_KEY` y comprueba lectura pública, bloqueo de escritura anónima, bloqueo de `profiles` para `anon`, Realtime y Auth. El panel `/admin/status` muestra el diagnóstico equivalente tras iniciar sesión.

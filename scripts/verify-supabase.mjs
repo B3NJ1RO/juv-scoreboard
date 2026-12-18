@@ -1,0 +1,182 @@
+/**
+ * Verificación de conectividad con Supabase (solo clave pública anon/publishable).
+ * Uso: npm run verify:supabase
+ * Requiere .env.local con VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.
+ * No necesita contraseña de usuario ni service_role.
+ */
+import { createClient } from '@supabase/supabase-js';
+
+function normalizeSupabaseUrl(rawUrl) {
+  return rawUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/rest\/v1$/i, '')
+    .replace(/\/+$/, '');
+}
+
+const url = process.env.VITE_SUPABASE_URL
+  ? normalizeSupabaseUrl(process.env.VITE_SUPABASE_URL)
+  : '';
+const key = process.env.VITE_SUPABASE_ANON_KEY;
+
+let failures = 0;
+
+function report(name, ok, detail = '') {
+  if (ok) {
+    console.log(`[OK]   ${name}${detail ? ` - ${detail}` : ''}`);
+  } else {
+    failures += 1;
+    console.log(`[FAIL] ${name}${detail ? ` - ${detail}` : ''}`);
+  }
+}
+
+if (!url || !key) {
+  console.error(
+    '[FAIL] Faltan variables. Comprueba .env.local (VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY).'
+  );
+  process.exit(1);
+}
+
+if (key.trim().startsWith('sb_secret_')) {
+  console.error(
+    '[FAIL] La clave parece ser sb_secret_... (secreta). Usa solo la publishable/anon key.'
+  );
+  process.exit(1);
+}
+
+report('Variables de entorno presentes', true, url);
+
+const supabase = createClient(url, key, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+async function main() {
+  // 1. Data API + lectura pública (RLS permite SELECT a anon)
+  const { data: competitions, error: compError } = await supabase
+    .from('competitions')
+    .select('id, name, status')
+    .eq('status', 'active')
+    .limit(1);
+
+  report(
+    'Data API responde y anon puede leer competitions',
+    !compError && Array.isArray(competitions),
+    compError ? compError.message : `${competitions?.length ?? 0} competencia(s) activa(s)`
+  );
+
+  if (compError || !competitions || competitions.length === 0) {
+    console.log(
+      '       Pista: aplica supabase/schema.sql y supabase/seed.sql en el SQL Editor.'
+    );
+    return;
+  }
+
+  const competition = competitions[0];
+
+  // 2. Grupos semilla
+  const { count: groupCount, error: groupError } = await supabase
+    .from('groups')
+    .select('id', { count: 'exact', head: true })
+    .eq('competition_id', competition.id);
+
+  report(
+    'Grupos accesibles por anon (seed >= 6)',
+    !groupError && (groupCount ?? 0) >= 6,
+    groupError ? groupError.message : `${groupCount ?? 0} grupos en "${competition.name}"`
+  );
+
+  // 3. Escritura anónima bloqueada (RLS debe impedir INSERT en groups)
+  const { error: anonInsertError } = await supabase.from('groups').insert({
+    competition_id: competition.id,
+    name: `__anon_should_fail_${Date.now()}`,
+    color: '#000000',
+  });
+
+  report(
+    'RLS/GRANT bloquea escritura anónima en groups',
+    Boolean(anonInsertError),
+    anonInsertError ? `rechazado (${anonInsertError.code ?? 'sin código'})` : 'PELIGRO: permitió INSERT anónimo'
+  );
+
+  // 4. profiles no accesible por anon
+  const { data: anonProfiles, error: anonProfilesError } = await supabase
+    .from('profiles')
+    .select('id')
+    .limit(1);
+
+  report(
+    'RLS/GRANT bloquea lectura anónima de profiles',
+    Boolean(anonProfilesError) || (anonProfiles?.length ?? 0) === 0,
+    anonProfilesError ? `rechazado (${anonProfilesError.code ?? 'sin código'})` : '0 filas visibles'
+  );
+
+  // 5. Realtime: suscripción al canal de la competencia
+  const realtimeOk = await new Promise((resolve) => {
+    let settled = false;
+    let timer;
+
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(value);
+    };
+
+    supabase
+      .channel(`verify-${competition.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'groups',
+          filter: `competition_id=eq.${competition.id}`,
+        },
+        () => {}
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') finish(true);
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') finish(false);
+      });
+
+    timer = setTimeout(() => finish(false), 8000);
+  });
+
+  report('Realtime WebSocket conecta y se suscribe a groups', realtimeOk);
+
+  // 6. Auth responde (sin sesión)
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  report(
+    'Auth API responde (sin sesión activa en script)',
+    !sessionError && sessionData.session === null,
+    sessionError ? sessionError.message : 'ok'
+  );
+
+  console.log('');
+  if (failures === 0) {
+    console.log('RESULTADO: Supabase listo. Puedes iniciar sesión en http://localhost:3000/login');
+  } else {
+    console.log(`RESULTADO: ${failures} comprobación(es) fallida(s). Revisa los pasos anteriores.`);
+  }
+}
+
+async function shutdown() {
+  try {
+    await supabase.removeAllChannels();
+    supabase.realtime.disconnect();
+  } catch (err) {
+    console.error(
+      'Advertencia al cerrar la conexión Realtime:',
+      err instanceof Error ? err.message : err
+    );
+  } finally {
+    process.exitCode = failures === 0 ? 0 : 1;
+  }
+}
+
+main()
+  .catch((err) => {
+    failures += 1;
+    console.error('[FAIL] Error inesperado:', err instanceof Error ? err.message : err);
+  })
+  .finally(shutdown);

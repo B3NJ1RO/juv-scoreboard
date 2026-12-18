@@ -2,7 +2,7 @@
 
 - **index.html**: plantilla de Vite con `div#root` y carga de `/src/main.tsx`; requiere servidor (`npm run dev`), no funciona con doble clic.
 - **Stack**: React 19, TypeScript estricto, Vite 6, Tailwind v4, React Router v7, Framer Motion, Supabase JS v2 y Vitest (alias `@/*`).
-- **Rutas independientes**: `/admin` (gestión) y `/display` (proyección para OBS Studio, con `/display/ceremony`).
+- **Rutas**: `/` (portal), `/login` (autenticación), `/admin`, `/admin/history`, `/admin/settings` y `/admin/status` (gestión; protegidas cuando Supabase está configurado) y `/display`, `/display/ceremony` (proyección pública para OBS Studio).
 - **Grupos**: 6 a 10, con ID único, nombre, color hexadecimal, estado activo y nombres únicos.
 - **Puntuación**: acciones rápidas (±10, ±50, ±100), valores personalizados y globales en lote; sin saldo mínimo (negativos permitidos) y motivo opcional.
 - **Empates**: clasificación estándar "1224" con posiciones compartidas; deshacer valida existencia y evita doble reversión.
@@ -17,6 +17,11 @@
   - Triggers automáticos para sincronización atómica de puntos de grupo (`trg_sync_group_score`) y creación de perfiles (`on_auth_user_created`).
   - Conexión Realtime preparada mediante publicación WebSocket (`supabase_realtime`) y réplica completa (`REPLICA IDENTITY FULL`).
   - Contexto de autenticación en React (`AuthContext`, `useAuth`, `useRealtimeScoreboard`).
+  - `GRANT` explícitos de API para `anon` (solo lectura pública de tablas de evento y sin acceso a `profiles`) y `authenticated`; migración `20261218000004_api_grants.sql`.
+  - Seed idempotente (`supabase/seed.sql`): competencia activa "Cena de Gala Juvenil" y 6 grupos con UUID fijos en 0 puntos.
+  - Login (`/login`), `ProtectedRoute` para `/admin/*` y panel de diagnóstico (`/admin/status`) con comprobación de entorno, sesión, perfil, RLS, datos y Realtime; en modo demo `/admin` sigue accesible con datos ficticios.
+  - Script `npm run verify:supabase` para verificar Data API, RLS, Realtime y Auth solo con la clave pública.
   - Documentación técnica: `docs/DATABASE.md` y `docs/SECURITY.md`.
-- **Pruebas y Calidad**: 39 pruebas unitarias con Vitest, validación de tipos estricta (`tsc --noEmit`), linting (`eslint .`) y empaquetado de producción (`npm run build`) verificados al 100%.
+- **Pruebas y Calidad**: 47 pruebas unitarias con Vitest (5 archivos), validación de tipos estricta (`tsc --noEmit`), linting (`eslint .`) y empaquetado de producción (`npm run build`) verificados al 100%.
+- **Verificación en vivo**: `.env.local` configurado, `supabase/schema.sql` y `supabase/seed.sql` aplicados, primer usuario creado y `npm run verify:supabase` con 7 comprobaciones OK (Data API, seed de 6 grupos, bloqueo anónimo de escritura y de `profiles`, Realtime y Auth); login y `/admin/status` probados en local.
 - **Siguiente etapa**: Interfaz definitiva de administración y ceremonia de premiación interactiva (Etapa 5).

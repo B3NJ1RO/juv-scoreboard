@@ -36,13 +36,14 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 - **Estilos**: [Tailwind CSS v4](https://tailwindcss.com/)
 - **Enrutamiento**: [React Router v7](https://reactrouter.com/)
 - **Animaciones**: [Framer Motion](https://www.framer.com/motion/)
+- **Backend**: [Supabase](https://supabase.com/) (PostgreSQL, Auth y Realtime)
 - **Calidad de Código**: [ESLint 9](https://eslint.org/) (Flat Config)
 
 ---
 
 ## 📋 Requisitos de Instalación
 
-- **Node.js**: Versión `>= 20.0.0` (recomendado v22 o superior).
+- **Node.js**: Versión `>= 20.6.0` (recomendado v22 o superior; `verify:supabase` usa `--env-file`).
 - **npm**: Versión `>= 10.0.0`.
 
 ---
@@ -60,11 +61,15 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
    ```
    La aplicación estará accesible en:
    - Portal principal: `http://localhost:3000/`
+   - Inicio de sesión: `http://localhost:3000/login`
    - Consola Administrativa (Control de Puntos): `http://localhost:3000/admin`
    - Auditoría e Historial Administrativo: `http://localhost:3000/admin/history`
    - Configuración de Grupos: `http://localhost:3000/admin/settings`
+   - Diagnóstico del sistema: `http://localhost:3000/admin/status`
    - Pantalla de Proyección (OBS Studio): `http://localhost:3000/display`
    - Modo Ceremonia de Premiación: `http://localhost:3000/display/ceremony`
+
+   Sin Supabase configurado, la aplicación funciona en **modo demo** con datos ficticios.
 
 3. **Verificación de tipos, pruebas y linting**:
    ```bash
@@ -85,6 +90,30 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 
 ---
 
+## 🔐 Configuración de Supabase
+
+1. Crea un proyecto en Supabase con **Data API** habilitada, **Grant API access to new tables automatically** y **Enable RLS on new tables automatically** activados.
+2. Copia `.env.example` a `.env.local` y completa únicamente la URL y la clave pública:
+   ```env
+   VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
+   VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key
+   ```
+   Nunca pegues la `service_role`, `sb_secret_...` ni la Database Password en el frontend ni en el chat.
+3. En **SQL Editor** de Supabase ejecuta primero `supabase/schema.sql` y luego `supabase/seed.sql` (crea la competencia activa "Cena de Gala Juvenil" y 6 grupos en cero).
+4. En **Authentication → URL Configuration** define:
+   - Site URL: `http://localhost:3000`
+   - Redirect URLs: `http://localhost:3000/**`
+5. Reinicia `npm run dev` y verifica la conexión:
+   ```bash
+   npm run verify:supabase
+   ```
+6. En **Authentication → Users → Add user** crea el primer usuario con **Auto Confirm User**. Ese primer usuario recibe automáticamente el rol `Superadmin`; los siguientes se crean como `Observer` y solo un `Superadmin` puede cambiar sus roles.
+7. Inicia sesión en `http://localhost:3000/login` y abre `http://localhost:3000/admin/status` para comprobar entorno, sesión, perfil, RLS y Realtime.
+
+> **Orden importante:** aplica el esquema SQL antes de crear usuarios. Si un usuario se crea antes del trigger `on_auth_user_created`, no tendrá perfil en `profiles`.
+
+---
+
 ## 📖 Documentación Adicional
 
 - [Arquitectura del Sistema](docs/ARCHITECTURE.md)
@@ -100,5 +129,5 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 - [x] **Etapa 1**: Estructura modular inicial, configuración de TypeScript estricto, Tailwind CSS, React Router, Framer Motion y separación de entornos `/admin` y `/display`.
 - [x] **Etapa 2**: Interfaz visual inicial, navegación administrativa (`/admin`, `/admin/history`, `/admin/settings`), pantalla de proyección independiente para OBS Studio (`/display`), componentes reutilizables (pantalla de carga, estados vacíos, modal, tarjetas métricas) y datos ficticios de prueba.
 - [x] **Etapa 3**: Modelo de grupos (6-10 grupos, estado activo), modelo de movimientos, lógica central de puntuación (valores positivos, negativos sin saldo mínimo, operaciones rápidas y globales), resolución matemática de empates, protocolo de reversión (deshacer con validación), pruebas unitarias con Vitest y documentación en `docs/SCORING_RULES.md`.
-- [x] **Etapa 4**: Integración de backend con Supabase (PostgreSQL, Auth y Realtime), 5 tablas relacionales con RLS y 4 roles fijos (Superadmin, Admin, Helper, Observer), protección contra escalación de privilegios, triggers de sincronización atómica y documentación de base de datos y seguridad.
+- [x] **Etapa 4**: Integración de backend con Supabase (PostgreSQL, Auth y Realtime), 5 tablas relacionales con RLS y 4 roles fijos (Superadmin, Admin, Helper, Observer), protección contra escalación de privilegios, triggers de sincronización atómica, login (`/login`), protección de `/admin`, diagnóstico (`/admin/status`), seed de competencia y grupos, verificación automatizada (`npm run verify:supabase`) y documentación de base de datos y seguridad.
 - [ ] **Etapa 5**: Interfaz administrativa definitiva y ceremonia de premiación interactiva.

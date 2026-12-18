@@ -205,6 +205,64 @@ Las migraciones se encuentran modularizadas en `supabase/migrations/`:
 - `20261217000001_create_scoreboard_schema.sql`
 - `20261217000002_security_rls_and_roles.sql`
 - `20261217000003_realtime_and_triggers.sql`
+- `20261218000004_api_grants.sql`
 
 O de manera consolidada en:
 - `supabase/schema.sql` (para pegar directamente en el **SQL Editor** del Dashboard de Supabase).
+
+---
+
+## 8. Permisos de API (`GRANT`) y Datos Semilla
+
+### 8.1. `GRANT` explícitos
+Además de RLS, el esquema revoca permisos por defecto y concede explícitamente:
+
+```sql
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
+-- profiles: sin acceso anónimo; usuarios autenticados sujetos a RLS
+REVOKE ALL ON TABLE public.profiles FROM anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.profiles TO authenticated;
+
+-- competitions: lectura pública; mutaciones solo autenticados sujetos a RLS
+REVOKE ALL ON TABLE public.competitions FROM anon;
+GRANT SELECT ON TABLE public.competitions TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.competitions TO authenticated;
+
+-- groups: lectura pública; mutaciones solo autenticados sujetos a RLS
+REVOKE ALL ON TABLE public.groups FROM anon;
+GRANT SELECT ON TABLE public.groups TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.groups TO authenticated;
+
+-- score_movements: lectura pública; mutaciones solo autenticados sujetos a RLS
+REVOKE ALL ON TABLE public.score_movements FROM anon;
+GRANT SELECT ON TABLE public.score_movements TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.score_movements TO authenticated;
+
+-- competition_results: lectura pública; mutaciones solo autenticados sujetos a RLS
+REVOKE ALL ON TABLE public.competition_results FROM anon;
+GRANT SELECT ON TABLE public.competition_results TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.competition_results TO authenticated;
+```
+
+`public.profiles` **no** tiene `GRANT` para `anon`. Las políticas RLS de las tablas restantes siguen filtrando cada operación por rol (`Superadmin`, `Admin`, `Helper`, `Observer`).
+
+Las funciones helper de RLS (`get_current_user_role`, `is_superadmin`, `is_admin_or_superadmin`, `can_record_scores`) solo son ejecutables por `authenticated`. Las funciones de trigger (`handle_new_user`, `enforce_profile_role_protection`, `sync_group_score_from_movement`) tienen `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`, ya que solo las invoca PostgreSQL al disparar los triggers.
+
+### 8.2. Seed idempotente (`supabase/seed.sql`)
+- Inserta (si no existe, según UUID fijo) la competencia activa:
+  - `id`: `11111111-1111-4111-8111-111111111111`
+  - Nombre: **Cena de Gala Juvenil**
+  - `status`: `active`, `min_groups`: 6, `max_groups`: 10
+- Inserta 6 grupos con UUID fijos (`22222222-2222-4222-8222-2222222222xx`, del `01` al `06`), colores hexadecimales válidos, `score = 0`, `is_active = true` y `display_order` 1–6.
+- Puede ejecutarse varias veces sin duplicar filas (`ON CONFLICT DO NOTHING`); no sobrescribe cambios existentes en los grupos.
+
+### 8.3. Verificación
+- `npm run verify:supabase` usa solo la clave pública (`--env-file=.env.local`) y comprueba:
+  - Variables de entorno presentes y Data API operativa.
+  - Lectura anónima de competencia activa y al menos 6 grupos.
+  - RLS/GRANT bloquea `INSERT` anónimo en `groups`.
+  - `profiles` no es accesible para `anon`.
+  - Suscripción Realtime al canal de `groups` de la competencia.
+  - Endpoint de Auth operativo.
+- `http://localhost:3000/admin/status` muestra el mismo diagnóstico dentro de la app una vez autenticado.

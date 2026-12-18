@@ -7,7 +7,7 @@ export const HomePage: React.FC = () => {
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center p-6">
       <div className="max-w-3xl w-full text-center space-y-6">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/60 border border-indigo-800 text-indigo-400 text-xs font-semibold uppercase tracking-wider">
-          Etapa 2 &bull; Layouts, Navegación y Vistas Base
+          Etapa 4 &bull; Supabase Auth, Base de Datos y Realtime
         </div>
 
         <h1 className="text-4xl sm:text-6xl font-black tracking-tight bg-gradient-to-r from-white via-indigo-200 to-indigo-400 bg-clip-text text-transparent">
@@ -58,7 +58,16 @@ export const HomePage: React.FC = () => {
           </Card>
         </div>
 
-        <div className="pt-8 flex flex-wrap justify-center gap-4 text-xs text-slate-500">
+        <div className="pt-4 flex flex-wrap justify-center gap-4 text-sm">
+          <Link to="/login" className="text-indigo-400 hover:text-indigo-300 font-semibold">
+            Iniciar sesión en /login →
+          </Link>
+          <Link to="/admin/status" className="text-slate-400 hover:text-slate-200 font-semibold">
+            Diagnóstico /admin/status
+          </Link>
+        </div>
+
+        <div className="pt-4 flex flex-wrap justify-center gap-4 text-xs text-slate-500">
           <span>React 19</span>
           <span>&bull;</span>
           <span>TypeScript Estricto</span>

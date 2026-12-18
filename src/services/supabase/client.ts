@@ -1,7 +1,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/types/database';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+/**
+ * Acepta la URL del proyecto con o sin el sufijo `/rest/v1/`, ya que algunos
+ * paneles de Supabase muestran la Data API URL con ese path.
+ */
+export function normalizeSupabaseUrl(rawUrl: string): string {
+  return rawUrl
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/rest\/v1$/i, '')
+    .replace(/\/+$/, '');
+}
+
+const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseUrl = rawSupabaseUrl ? normalizeSupabaseUrl(rawSupabaseUrl) : rawSupabaseUrl;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 /**
@@ -10,6 +23,13 @@ const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
  */
 function validateAnonKey(key: string | undefined): void {
   if (!key) return;
+
+  if (key.trim().startsWith('sb_secret_')) {
+    throw new Error(
+      'CRITICAL SECURITY ERROR: Se ha detectado una clave secreta (sb_secret_...) en el frontend. ' +
+      'NUNCA debe incluirse en la aplicación cliente. Usa exclusivamente la publishable/anon key.'
+    );
+  }
 
   // Comprobar si la clave parece tener rol de servicio
   try {
