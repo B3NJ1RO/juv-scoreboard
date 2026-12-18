@@ -1,0 +1,22 @@
+# Estado del Proyecto - Scoreboard Juvenil
+
+- **index.html**: plantilla de Vite con `div#root` y carga de `/src/main.tsx`; requiere servidor (`npm run dev`), no funciona con doble clic.
+- **Stack**: React 19, TypeScript estricto, Vite 6, Tailwind v4, React Router v7, Framer Motion, Supabase JS v2 y Vitest (alias `@/*`).
+- **Rutas independientes**: `/admin` (gestión) y `/display` (proyección para OBS Studio, con `/display/ceremony`).
+- **Grupos**: 6 a 10, con ID único, nombre, color hexadecimal, estado activo y nombres únicos.
+- **Puntuación**: acciones rápidas (±10, ±50, ±100), valores personalizados y globales en lote; sin saldo mínimo (negativos permitidos) y motivo opcional.
+- **Empates**: clasificación estándar "1224" con posiciones compartidas; deshacer valida existencia y evita doble reversión.
+- **Diseño**: UI oscura juvenil, tarjetas redondeadas, animaciones suaves, estados de carga/vacío y datos ficticios.
+- **Backend Supabase (Etapa 4 completada)**:
+  - Cliente configurado mediante variables de entorno (`.env.example` disponible).
+  - 5 tablas relacionales: `profiles`, `competitions`, `groups`, `score_movements`, `competition_results`.
+  - Migraciones SQL modulares (`supabase/migrations/`) y esquema consolidado (`supabase/schema.sql`).
+  - Row Level Security (RLS) habilitado en todas las tablas con funciones de seguridad independientes.
+  - 4 roles fijos: Superadmin, Admin, Helper y Observer.
+  - Protección estricta contra escalación de privilegios (los usuarios no pueden alterar sus propios privilegios; trigger `trg_profile_role_protection`).
+  - Triggers automáticos para sincronización atómica de puntos de grupo (`trg_sync_group_score`) y creación de perfiles (`on_auth_user_created`).
+  - Conexión Realtime preparada mediante publicación WebSocket (`supabase_realtime`) y réplica completa (`REPLICA IDENTITY FULL`).
+  - Contexto de autenticación en React (`AuthContext`, `useAuth`, `useRealtimeScoreboard`).
+  - Documentación técnica: `docs/DATABASE.md` y `docs/SECURITY.md`.
+- **Pruebas y Calidad**: 39 pruebas unitarias con Vitest, validación de tipos estricta (`tsc --noEmit`), linting (`eslint .`) y empaquetado de producción (`npm run build`) verificados al 100%.
+- **Siguiente etapa**: Interfaz definitiva de administración y ceremonia de premiación interactiva (Etapa 5).

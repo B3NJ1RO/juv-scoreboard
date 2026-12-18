@@ -1,0 +1,229 @@
+import type { UserRole } from './auth';
+import type { ScoreOperationType } from './score';
+
+export type { ScoreOperationType };
+export type { UserRole };
+
+export type CompetitionStatus = 'draft' | 'active' | 'paused' | 'finished';
+
+export type ProfileRow = {
+  id: string;
+  email: string;
+  full_name: string | null;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type CompetitionRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  status: CompetitionStatus;
+  min_groups: number;
+  max_groups: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GroupRow = {
+  id: string;
+  competition_id: string;
+  name: string;
+  color: string;
+  is_active: boolean;
+  display_order: number;
+  score: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ScoreMovementRow = {
+  id: string;
+  competition_id: string;
+  group_id: string;
+  points: number;
+  operation_type: ScoreOperationType;
+  reason: string | null;
+  created_by: string;
+  undone: boolean;
+  undone_at: string | null;
+  undone_by: string | null;
+  related_movement_id: string | null;
+  created_at: string;
+};
+
+export type CompetitionResultRow = {
+  id: string;
+  competition_id: string;
+  group_id: string;
+  final_score: number;
+  rank: number;
+  is_tied: boolean;
+  tied_with_group_ids: string[];
+  published_at: string;
+  created_at: string;
+};
+
+export type Database = {
+  public: {
+    Tables: {
+      profiles: {
+        Row: ProfileRow;
+        Insert: {
+          id: string;
+          email: string;
+          full_name?: string | null;
+          role?: UserRole;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          email?: string;
+          full_name?: string | null;
+          role?: UserRole;
+          is_active?: boolean;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      competitions: {
+        Row: CompetitionRow;
+        Insert: {
+          id?: string;
+          name: string;
+          description?: string | null;
+          status?: CompetitionStatus;
+          min_groups?: number;
+          max_groups?: number;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          description?: string | null;
+          status?: CompetitionStatus;
+          min_groups?: number;
+          max_groups?: number;
+          created_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      groups: {
+        Row: GroupRow;
+        Insert: {
+          id?: string;
+          competition_id: string;
+          name: string;
+          color: string;
+          is_active?: boolean;
+          display_order?: number;
+          score?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          competition_id?: string;
+          name?: string;
+          color?: string;
+          is_active?: boolean;
+          display_order?: number;
+          score?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      score_movements: {
+        Row: ScoreMovementRow;
+        Insert: {
+          id?: string;
+          competition_id: string;
+          group_id: string;
+          points: number;
+          operation_type: ScoreOperationType;
+          reason?: string | null;
+          created_by: string;
+          undone?: boolean;
+          undone_at?: string | null;
+          undone_by?: string | null;
+          related_movement_id?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          competition_id?: string;
+          group_id?: string;
+          points?: number;
+          operation_type?: ScoreOperationType;
+          reason?: string | null;
+          created_by?: string;
+          undone?: boolean;
+          undone_at?: string | null;
+          undone_by?: string | null;
+          related_movement_id?: string | null;
+        };
+        Relationships: [];
+      };
+      competition_results: {
+        Row: CompetitionResultRow;
+        Insert: {
+          id?: string;
+          competition_id: string;
+          group_id: string;
+          final_score: number;
+          rank: number;
+          is_tied?: boolean;
+          tied_with_group_ids?: string[];
+          published_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          competition_id?: string;
+          group_id?: string;
+          final_score?: number;
+          rank?: number;
+          is_tied?: boolean;
+          tied_with_group_ids?: string[];
+          published_at?: string;
+        };
+        Relationships: [];
+      };
+    };
+    Views: {
+      [_ in never]: never;
+    };
+    Functions: {
+      get_current_user_role: {
+        Args: Record<string, never>;
+        Returns: UserRole;
+      };
+      is_superadmin: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      is_admin_or_superadmin: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+      can_record_scores: {
+        Args: Record<string, never>;
+        Returns: boolean;
+      };
+    };
+    Enums: {
+      user_role: UserRole;
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
+};

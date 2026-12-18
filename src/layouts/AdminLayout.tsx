@@ -3,9 +3,10 @@ import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import type { UserRole } from '@/types';
 import { USER_ROLES } from '@/utils';
 import { Badge } from '@/components/common/Badge';
+import { useAuth } from '@/hooks';
 
 export const AdminLayout: React.FC = () => {
-  const [selectedRole, setSelectedRole] = useState<UserRole>('Superadmin');
+  const { role, setSimulatedRole } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
 
@@ -40,14 +41,14 @@ export const AdminLayout: React.FC = () => {
             <div className="hidden sm:flex items-center gap-1.5 ml-2">
               <span className="text-xs text-slate-400">Rol:</span>
               <select
-                value={selectedRole}
-                onChange={(e) => setSelectedRole(e.target.value as UserRole)}
+                value={role}
+                onChange={(e) => setSimulatedRole(e.target.value as UserRole)}
                 className="bg-slate-800 text-indigo-300 border border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
                 title="Simular visualización por rol"
               >
-                {USER_ROLES.map((role) => (
-                  <option key={role} value={role} className="bg-slate-900 text-white">
-                    {role}
+                {USER_ROLES.map((r) => (
+                  <option key={r} value={r} className="bg-slate-900 text-white">
+                    {r}
                   </option>
                 ))}
               </select>
@@ -118,7 +119,7 @@ export const AdminLayout: React.FC = () => {
           <div className="md:hidden border-t border-slate-800 px-4 py-3 bg-slate-900/95 space-y-2">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <span className="text-xs text-slate-400">Rol activo:</span>
-              <Badge variant="info">{selectedRole}</Badge>
+              <Badge variant="info">{role}</Badge>
             </div>
             {navLinks.map((link) => (
               <NavLink

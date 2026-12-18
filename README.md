@@ -89,6 +89,9 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 
 - [Arquitectura del Sistema](docs/ARCHITECTURE.md)
 - [Reglas de Puntuación y Dominio](docs/SCORING_RULES.md)
+- [Modelo de Base de Datos y Supabase](docs/DATABASE.md)
+- [Modelo de Seguridad y Control de Acceso (RLS)](docs/SECURITY.md)
+- [Estado del Proyecto](docs/STATUS.md)
 
 ---
 
@@ -97,4 +100,5 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 - [x] **Etapa 1**: Estructura modular inicial, configuración de TypeScript estricto, Tailwind CSS, React Router, Framer Motion y separación de entornos `/admin` y `/display`.
 - [x] **Etapa 2**: Interfaz visual inicial, navegación administrativa (`/admin`, `/admin/history`, `/admin/settings`), pantalla de proyección independiente para OBS Studio (`/display`), componentes reutilizables (pantalla de carga, estados vacíos, modal, tarjetas métricas) y datos ficticios de prueba.
 - [x] **Etapa 3**: Modelo de grupos (6-10 grupos, estado activo), modelo de movimientos, lógica central de puntuación (valores positivos, negativos sin saldo mínimo, operaciones rápidas y globales), resolución matemática de empates, protocolo de reversión (deshacer con validación), pruebas unitarias con Vitest y documentación en `docs/SCORING_RULES.md`.
-- [ ] **Etapa 4**: Persistencia en tiempo real (offline-first con sincronización) y ceremonia de premiación interactiva.
+- [x] **Etapa 4**: Integración de backend con Supabase (PostgreSQL, Auth y Realtime), 5 tablas relacionales con RLS y 4 roles fijos (Superadmin, Admin, Helper, Observer), protección contra escalación de privilegios, triggers de sincronización atómica y documentación de base de datos y seguridad.
+- [ ] **Etapa 5**: Interfaz administrativa definitiva y ceremonia de premiación interactiva.

@@ -1,0 +1,127 @@
+# Modelo de Seguridad y Control de Acceso - Scoreboard Juvenil
+
+Este documento establece las directivas de seguridad, el modelo de control de acceso basado en roles (RBAC), la implementación de Row Level Security (RLS) y los mecanismos de prevención contra escalación de privilegios implementados en la **Etapa 4**.
+
+---
+
+## 1. Principios Fundamentales de Seguridad
+
+1. **Defensa en Profundidad**: La seguridad no depende exclusivamente del frontend. Cada regla de autorización está forzada a nivel de base de datos en PostgreSQL mediante **Row Level Security (RLS)** y **Triggers**.
+2. **Principio de Menor Privilegio**: Cada rol cuenta únicamente con las capacidades estrictamente necesarias para cumplir su función operativa.
+3. **Imposibilidad de Escalación de Privilegios**: Ningún usuario ordinario puede modificar, elevar o reasignar sus propios roles o permisos.
+4. **Cero Exposición de Secretos**:
+   - La clave `service_role` **NUNCA** se almacena, importa ni utiliza en el frontend.
+   - Únicamente se expone la clave pública `anon` de Supabase.
+   - Las variables con credenciales locales se ignoran mediante `.gitignore`.
+5. **No Almacenamiento Manual de Contraseñas**: Las contraseñas nunca pasan por tablas públicas ni se almacenan en texto claro. La autenticación es delegada a **Supabase Auth** utilizando cifrado HTTPS y hashing en el servidor.
+
+---
+
+## 2. Los Cuatro Roles Fijos del Sistema
+
+El sistema implementa de forma inmutable cuatro niveles de acceso:
+
+| Rol | Descripción Funcional | Nivel de Confianza |
+|---|---|---|
+| **Superadmin** | Administrador general de la plataforma con control total sobre usuarios, roles, auditoría y mantenimiento del sistema. | Máximo |
+| **Admin** | Operador principal del evento: puede configurar competencias, crear/editar grupos, aplicar y anular puntos. No puede alterar usuarios ni roles. | Alto |
+| **Helper** | Colaborador en estaciones de juego: solo puede ingresar puntos rápidos (+/- 10, 50, 100) y personalizados a los grupos activos. No puede revertir ni reconfigurar. | Operativo |
+| **Observer** | Modo solo lectura: acceso a auditoría y visualización de marcadores en vivo sin privilegios de edición. | Lectura |
+
+---
+
+## 3. Matriz de Permisos Operativos
+
+| Operación / Recurso | Superadmin | Admin | Helper | Observer |
+|---|:---:|:---:|:---:|:---:|
+| Crear / Configurar Competencias | ✅ | ✅ | ❌ | ❌ |
+| Crear / Editar / Eliminar Grupos | ✅ | ✅ | ❌ | ❌ |
+| Registrar Movimientos de Puntos | ✅ | ✅ | ✅ | ❌ |
+| Anular Puntos (Deshacer / Reversión) | ✅ | ✅ | ❌ | ❌ |
+| Ver Auditoría e Historial Completo | ✅ | ✅ | ✅ | ✅ |
+| Modificar Ajustes Visuales / OBS | ✅ | ✅ | ❌ | ❌ |
+| Asignar o Modificar Roles de Usuario | ✅ | ❌ | ❌ | ❌ |
+| Eliminar Registros Históricos | ✅ (Mantenimiento) | ❌ | ❌ | ❌ |
+
+---
+
+## 4. Prevención de Escalación de Privilegios
+
+### 4.1. Regla en PostgreSQL (Trigger Inquebrantable)
+En la tabla `public.profiles`, un trigger `BEFORE UPDATE` intercepta cualquier intento de modificación de la columna `role`:
+
+```sql
+CREATE OR REPLACE FUNCTION public.enforce_profile_role_protection()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_caller_role public.user_role;
+BEGIN
+  IF NEW.role IS DISTINCT FROM OLD.role THEN
+    SELECT role INTO v_caller_role
+    FROM public.profiles
+    WHERE id = auth.uid();
+
+    IF v_caller_role IS NULL OR v_caller_role != 'Superadmin'::public.user_role THEN
+      RAISE EXCEPTION 'Acceso denegado: Solo los usuarios con rol Superadmin pueden modificar privilegios o roles de usuario.';
+    END IF;
+  END IF;
+
+  NEW.updated_at = timezone('utc'::text, now());
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+```
+
+**Efecto:**
+- Si un usuario con rol `Admin`, `Helper` u `Observer` intenta enviar un `UPDATE` a `profiles` modificando su propio rol o el de otro usuario, la base de datos aborta la transacción con una excepción formal.
+- Incluso si se burlaran las validaciones de la interfaz web, el motor de base de datos impide el cambio.
+
+### 4.2. Protección en Capa de Aplicación
+En TypeScript (`src/services/supabase/permissions.ts` y `src/services/supabase/auth.ts`):
+- Se comprueba mediante `canAssignRole` que el actor sea `Superadmin`.
+- Se prohíbe que un Superadmin se auto-degrade desde su propia sesión activa.
+
+---
+
+## 5. Políticas de Row Level Security (RLS)
+
+RLS está activado en las 5 tablas de la aplicación:
+
+### 5.1. `public.profiles`
+- **SELECT**: Permitido a usuarios autenticados (`TO authenticated USING (true)`). Oculto para `anon`.
+- **INSERT**: Exclusivo para el trigger del sistema `on_auth_user_created` o usuarios con rol `Superadmin`.
+- **UPDATE**: Cada usuario puede editar sus propios datos de perfil no privilegiados (p. ej. `full_name`). Superadmin puede editar cualquier perfil. El trigger bloquea cambios al campo `role`.
+- **DELETE**: Exclusivo para `Superadmin`.
+
+### 5.2. `public.competitions`
+- **SELECT**: Público (`TO anon, authenticated USING (true)`), permitiendo la proyección en vivo en pantallas gigantes sin requerir inicio de sesión del proyector.
+- **INSERT / UPDATE**: Permitido únicamente para `Superadmin` y `Admin`.
+- **DELETE**: Exclusivo para `Superadmin`.
+
+### 5.3. `public.groups`
+- **SELECT**: Público (`TO anon, authenticated USING (true)`).
+- **INSERT / UPDATE / DELETE**: Restringido a `Superadmin` y `Admin`. Los Helpers actualizan el puntaje de manera indirecta y atómica a través de `score_movements`.
+
+### 5.4. `public.score_movements`
+- **SELECT**: Público (`TO anon, authenticated USING (true)`).
+- **INSERT**: Permitido a `Superadmin`, `Admin` y `Helper`. Requiere `auth.uid() = created_by`.
+- **UPDATE (Undo)**: Restringido a `Superadmin` y `Admin`. Requiere `undone_by = auth.uid()`. Los Helpers no tienen autorización para deshacer.
+- **DELETE**: Bloqueado para todos; solo `Superadmin` en mantenimiento extraordinario.
+
+### 5.5. `public.competition_results`
+- **SELECT**: Público (`TO anon, authenticated USING (true)`).
+- **ALL**: Restringido a `Superadmin` y `Admin`.
+
+---
+
+## 6. Manejo Seguro de Variables y Secretos
+
+1. **Variables de Entorno**:
+   - `VITE_SUPABASE_URL`: URL pública del proyecto.
+   - `VITE_SUPABASE_ANON_KEY`: Token JWT público de lectura/escritura gobernado por RLS.
+2. **Plantilla Segura (`.env.example`)**:
+   - Disponible en la raíz del repositorio sin valores reales ni secretos.
+3. **Exclusiones de Git (`.gitignore`)**:
+   - Bloquea `.env`, `.env.local`, `.env.*.local`.
+4. **Verificación en Ejecución (`src/services/supabase/client.ts`)**:
+   - Contiene un detector en tiempo de arranque que analiza el payload JWT de la clave configurada. Si detecta `"role": "service_role"`, interrumpe la ejecución arrojando una excepción crítica.

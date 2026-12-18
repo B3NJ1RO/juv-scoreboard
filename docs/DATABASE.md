@@ -1,0 +1,210 @@
+# Modelo de Base de Datos - Scoreboard Juvenil
+
+Este documento describe la arquitectura de datos, el diseño de tablas relacionales, índices, restricciones de integridad, triggers automáticos y configuración de replicación en tiempo real (Supabase Realtime) implementados en la **Etapa 4**.
+
+---
+
+## 1. Visión General de la Arquitectura de Datos
+
+El backend de **Scoreboard Juvenil** utiliza **PostgreSQL** alojado en **Supabase**, estructurado bajo un enfoque desacoplado, transaccional y reactivo:
+
+1. **Gestión de Identidad & Auditoría**: Integración directa con `auth.users` mediante la tabla `public.profiles`.
+2. **Contexto de Evento**: Soporte para múltiples competencias o ediciones a través de `public.competitions`.
+3. **Equipos y Participantes**: Gestión de 6 a 10 grupos activos por competencia en `public.groups`.
+4. **Libro Mayor Inmutable de Puntuación**: Cada suma, resta, acción global o anulación queda registrada en `public.score_movements`.
+5. **Instantáneas de Resultados & Podio**: Almacenamiento de clasificaciones finales en `public.competition_results` para la ceremonia interactiva.
+6. **Sincronización Atómica por Triggers**: El saldo acumulado de los grupos se actualiza en el motor de PostgreSQL en tiempo real al registrarse o revertirse un movimiento.
+
+---
+
+## 2. Diagrama Entidad-Relación (ERD)
+
+```text
+  +------------------+          1:N         +-------------------------+
+  |  auth.users (ID) |--------------------->|     public.profiles     |
+  +------------------+                      +-------------------------+
+                                                         | 1:N
+                                                         v
+  +-----------------------+     1:N         +-------------------------+
+  |  public.competitions  |<----------------|  created_by / audit     |
+  +-----------------------+                 +-------------------------+
+         |           |
+     1:N |           | 1:N
+         v           v
+  +--------------+  +--------------------------+
+  | public.groups|  | public.score_movements   |
+  +--------------+  +--------------------------+
+         ^           | group_id
+         |-----------+
+         |
+         | 1:N
+  +------------------------------+
+  | public.competition_results   |
+  +------------------------------+
+```
+
+---
+
+## 3. Especificación Detallada de Tablas
+
+### 3.1. Tabla: `public.profiles`
+Extensión del perfil público vinculado a la cuenta del sistema de autenticación de Supabase.
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `id` | `UUID` | `PRIMARY KEY`, `REFERENCES auth.users(id) ON DELETE CASCADE` | Identificador único del usuario. |
+| `email` | `TEXT` | `NOT NULL` | Correo electrónico del usuario. |
+| `full_name` | `TEXT` | Opcional | Nombre o alias del operador/usuario. |
+| `role` | `public.user_role` | `NOT NULL DEFAULT 'Observer'` | Uno de los 4 roles fijos (`Superadmin`, `Admin`, `Helper`, `Observer`). |
+| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT true` | Estado de habilitación de la cuenta. |
+| `created_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de creación del registro. |
+| `updated_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de última actualización. |
+
+---
+
+### 3.2. Tabla: `public.competitions`
+Define las competencias o torneos juveniles administrados en la plataforma.
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Identificador de la competencia. |
+| `name` | `TEXT` | `NOT NULL` | Nombre del evento o competencia. |
+| `description` | `TEXT` | Opcional | Detalles o notas sobre la competencia. |
+| `status` | `TEXT` | `NOT NULL DEFAULT 'active'`, `CHECK (status IN ('draft', 'active', 'paused', 'finished'))` | Estado operativo del evento. |
+| `min_groups` | `INT` | `NOT NULL DEFAULT 6 CHECK (min_groups >= 2)` | Límite mínimo de grupos permitidos. |
+| `max_groups` | `INT` | `NOT NULL DEFAULT 10 CHECK (max_groups >= min_groups)` | Límite máximo de grupos permitidos. |
+| `created_by` | `UUID` | `REFERENCES public.profiles(id) ON DELETE SET NULL` | Creador de la competencia. |
+| `created_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de creación. |
+| `updated_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de última actualización. |
+
+---
+
+### 3.3. Tabla: `public.groups`
+Almacena los equipos o grupos juveniles participantes (entre 6 y 10 por competencia).
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Identificador único del grupo. |
+| `competition_id` | `UUID` | `NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE` | Competencia a la que pertenece. |
+| `name` | `TEXT` | `NOT NULL` | Nombre del grupo. |
+| `color` | `TEXT` | `NOT NULL CHECK (color ~* '^#[0-9a-fA-F]{6}$')` | Código de color hexadecimal para la UI. |
+| `is_active` | `BOOLEAN` | `NOT NULL DEFAULT true` | Si el grupo está activo en el marcador. |
+| `display_order` | `INT` | `NOT NULL DEFAULT 0` | Orden de visualización en parrilla. |
+| `score` | `INT` | `NOT NULL DEFAULT 0` | Puntaje acumulado (permite valores negativos, sin saldo mínimo). |
+| `created_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Marca de tiempo de registro. |
+| `updated_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Marca de tiempo de actualización. |
+| *(Constraint)* | `UNIQUE` | `(competition_id, name)` | Nombres únicos por competencia. |
+
+---
+
+### 3.4. Tabla: `public.score_movements`
+Libro mayor (ledger) con historial cronológico e inmutable de todos los movimientos de puntuación.
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Identificador único del movimiento. |
+| `competition_id` | `UUID` | `NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE` | Competencia asociada. |
+| `group_id` | `UUID` | `NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE` | Grupo destinatario del puntaje. |
+| `points` | `INT` | `NOT NULL` | Puntos asignados (+/- 10, 50, 100 o valor libre). |
+| `operation_type` | `TEXT` | `NOT NULL CHECK (operation_type IN ('quick', 'custom', 'bulk', 'undo'))` | Tipo de operación ejecutada. |
+| `reason` | `TEXT` | Opcional | Motivo o justificación opcional. |
+| `created_by` | `UUID` | `NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT` | Usuario responsable del registro. |
+| `undone` | `BOOLEAN` | `NOT NULL DEFAULT false` | Indica si el movimiento fue anulado. |
+| `undone_at` | `TIMESTAMPTZ`| Opcional | Marca temporal de la anulación. |
+| `undone_by` | `UUID` | `REFERENCES public.profiles(id) ON DELETE RESTRICT` | Usuario que ejecutó la reversión. |
+| `related_movement_id` | `UUID` | `REFERENCES public.score_movements(id) ON DELETE SET NULL` | ID del movimiento de reversión si aplica. |
+| `created_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de creación del movimiento. |
+
+---
+
+### 3.5. Tabla: `public.competition_results`
+Instantáneas calculadas de podio y ceremonia para posiciones finales.
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Identificador del resultado. |
+| `competition_id` | `UUID` | `NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE` | Competencia asociada. |
+| `group_id` | `UUID` | `NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE` | Grupo clasificado. |
+| `final_score` | `INT` | `NOT NULL` | Puntaje final obtenido. |
+| `rank` | `INT` | `NOT NULL CHECK (rank >= 1)` | Posición final (1°, 2°, 3°...). |
+| `is_tied` | `BOOLEAN` | `NOT NULL DEFAULT false` | Si comparte posición por empate. |
+| `tied_with_group_ids` | `UUID[]` | `NOT NULL DEFAULT '{}'` | IDs de los grupos con los que empató. |
+| `published_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de publicación oficial. |
+| `created_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de registro. |
+| *(Constraint)* | `UNIQUE` | `(competition_id, group_id)` | Resultado único por grupo en el evento. |
+
+---
+
+## 4. Estrategia de Índices de Rendimiento
+
+Para asegurar consultas menores a 10 ms bajo concurrencia, se aplican los siguientes índices B-Tree:
+
+```sql
+CREATE INDEX idx_profiles_role ON public.profiles(role);
+CREATE INDEX idx_profiles_email ON public.profiles(email);
+
+CREATE INDEX idx_competitions_status ON public.competitions(status);
+CREATE INDEX idx_competitions_created_at ON public.competitions(created_at DESC);
+
+CREATE INDEX idx_groups_competition_id ON public.groups(competition_id);
+CREATE INDEX idx_groups_is_active ON public.groups(competition_id, is_active);
+CREATE INDEX idx_groups_score ON public.groups(competition_id, score DESC);
+
+CREATE INDEX idx_score_movements_comp_created ON public.score_movements(competition_id, created_at DESC);
+CREATE INDEX idx_score_movements_group_id ON public.score_movements(group_id);
+CREATE INDEX idx_score_movements_created_by ON public.score_movements(created_by);
+CREATE INDEX idx_score_movements_undone ON public.score_movements(undone);
+CREATE INDEX idx_score_movements_related ON public.score_movements(related_movement_id);
+
+CREATE INDEX idx_competition_results_comp_rank ON public.competition_results(competition_id, rank ASC);
+```
+
+---
+
+## 5. Triggers de PostgreSQL
+
+### 5.1. `on_auth_user_created` (`public.handle_new_user()`)
+- Se dispara automáticamente tras la inserción de un usuario en `auth.users`.
+- Si es el primer usuario del sistema, se le asigna de manera autónoma el rol `Superadmin`.
+- Todos los usuarios posteriores se crean por defecto con el rol `Observer`.
+
+### 5.2. `trg_profile_role_protection` (`public.enforce_profile_role_protection()`)
+- Se dispara antes de actualizar un registro en `public.profiles`.
+- Si `NEW.role != OLD.role`, valida estrictamente que `auth.uid()` tenga rol `Superadmin`.
+- De lo contrario, lanza una excepción de Postgres impidiendo la modificación.
+
+### 5.3. `trg_sync_group_score` (`public.sync_group_score_from_movement()`)
+- Se dispara tras cada inserción o cambio en `undone` de `public.score_movements`.
+- **En INSERT**: Si `undone = false`, suma inmediatamente `points` al campo `score` de `public.groups`.
+- **En UPDATE (undo)**: Si transiciona de `undone = false` a `true`, descuenta los puntos del grupo.
+- **Validación de doble anulación**: Impide anular dos veces un mismo movimiento.
+
+---
+
+## 6. Configuración de Supabase Realtime
+
+Las tablas están integradas en la publicación oficial de WebSocket:
+
+```sql
+ALTER TABLE public.competitions REPLICA IDENTITY FULL;
+ALTER TABLE public.groups REPLICA IDENTITY FULL;
+ALTER TABLE public.score_movements REPLICA IDENTITY FULL;
+ALTER TABLE public.competition_results REPLICA IDENTITY FULL;
+
+ALTER PUBLICATION supabase_realtime ADD TABLE public.competitions;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.groups;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.score_movements;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.competition_results;
+```
+
+---
+
+## 7. Despliegue de Migraciones
+
+Las migraciones se encuentran modularizadas en `supabase/migrations/`:
+- `20261217000001_create_scoreboard_schema.sql`
+- `20261217000002_security_rls_and_roles.sql`
+- `20261217000003_realtime_and_triggers.sql`
+
+O de manera consolidada en:
+- `supabase/schema.sql` (para pegar directamente en el **SQL Editor** del Dashboard de Supabase).
