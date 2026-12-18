@@ -68,8 +68,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const effectiveRole: UserRole = useMemo(() => {
     if (simulatedRole) return simulatedRole;
+    if (!isConfigured) return 'Superadmin';
     return user?.role ?? 'Observer';
-  }, [simulatedRole, user?.role]);
+  }, [simulatedRole, isConfigured, user?.role]);
 
   const permissions = useMemo(() => {
     return getRolePermissions(effectiveRole);

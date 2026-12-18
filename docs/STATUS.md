@@ -1,27 +1,21 @@
 # Estado del Proyecto - Scoreboard Juvenil
 
-- **index.html**: plantilla de Vite con `div#root` y carga de `/src/main.tsx`; requiere servidor (`npm run dev`), no funciona con doble clic.
 - **Stack**: React 19, TypeScript estricto, Vite 6, Tailwind v4, React Router v7, Framer Motion, Supabase JS v2 y Vitest (alias `@/*`).
-- **Rutas**: `/` (portal), `/login` (autenticación), `/admin`, `/admin/history`, `/admin/settings` y `/admin/status` (gestión; protegidas cuando Supabase está configurado) y `/display`, `/display/ceremony` (proyección pública para OBS Studio).
-- **Grupos**: 6 a 10, con ID único, nombre, color hexadecimal, estado activo y nombres únicos.
-- **Puntuación**: acciones rápidas (±10, ±50, ±100), valores personalizados y globales en lote; sin saldo mínimo (negativos permitidos) y motivo opcional.
-- **Empates**: clasificación estándar "1224" con posiciones compartidas; deshacer valida existencia y evita doble reversión.
-- **Diseño**: UI oscura juvenil, tarjetas redondeadas, animaciones suaves, estados de carga/vacío y datos ficticios.
-- **Backend Supabase (Etapa 4 completada)**:
-  - Cliente configurado mediante variables de entorno (`.env.example` disponible).
-  - 5 tablas relacionales: `profiles`, `competitions`, `groups`, `score_movements`, `competition_results`.
-  - Migraciones SQL modulares (`supabase/migrations/`) y esquema consolidado (`supabase/schema.sql`).
-  - Row Level Security (RLS) habilitado en todas las tablas con funciones de seguridad independientes.
-  - 4 roles fijos: Superadmin, Admin, Helper y Observer.
-  - Protección estricta contra escalación de privilegios (los usuarios no pueden alterar sus propios privilegios; trigger `trg_profile_role_protection`).
-  - Triggers automáticos para sincronización atómica de puntos de grupo (`trg_sync_group_score`) y creación de perfiles (`on_auth_user_created`).
-  - Conexión Realtime preparada mediante publicación WebSocket (`supabase_realtime`) y réplica completa (`REPLICA IDENTITY FULL`).
-  - Contexto de autenticación en React (`AuthContext`, `useAuth`, `useRealtimeScoreboard`).
-  - `GRANT` explícitos de API para `anon` (solo lectura pública de tablas de evento y sin acceso a `profiles`) y `authenticated`; migración `20261218000004_api_grants.sql`.
-  - Seed idempotente (`supabase/seed.sql`): competencia activa "Cena de Gala Juvenil" y 6 grupos con UUID fijos en 0 puntos.
-  - Login (`/login`), `ProtectedRoute` para `/admin/*` y panel de diagnóstico (`/admin/status`) con comprobación de entorno, sesión, perfil, RLS, datos y Realtime; en modo demo `/admin` sigue accesible con datos ficticios.
-  - Script `npm run verify:supabase` para verificar Data API, RLS, Realtime y Auth solo con la clave pública.
-  - Documentación técnica: `docs/DATABASE.md` y `docs/SECURITY.md`.
-- **Pruebas y Calidad**: 47 pruebas unitarias con Vitest (5 archivos), validación de tipos estricta (`tsc --noEmit`), linting (`eslint .`) y empaquetado de producción (`npm run build`) verificados al 100%.
-- **Verificación en vivo**: `.env.local` configurado, `supabase/schema.sql` y `supabase/seed.sql` aplicados, primer usuario creado y `npm run verify:supabase` con 7 comprobaciones OK (Data API, seed de 6 grupos, bloqueo anónimo de escritura y de `profiles`, Realtime y Auth); login y `/admin/status` probados en local.
-- **Siguiente etapa**: Interfaz definitiva de administración y ceremonia de premiación interactiva (Etapa 5).
+- **Rutas**: `/` (portal), `/login`, `/admin` (control de puntos), `/admin/history`, `/admin/settings`, `/admin/status` (protegidas cuando Supabase está configurado), `/display` y `/display/ceremony` (proyección pública aún con datos ficticios).
+- **Etapa 5 completada — Panel administrativo conectado**:
+  - `/admin`: carga la competencia activa, grupos y movimientos reales; tarjetas de grupos activos con ±10/±50/±100 y cantidad personalizada; acciones globales con cantidad libre y nota opcional; historial reciente con operador, hora y tipo; confirmación de reversión.
+  - `/admin/history`: historial cronológico real filtrable por grupo, con nota opcional, operador, estado revertido y reversión segura.
+  - `/admin/settings`: creación, edición de nombre/color, activación/desactivación y eliminación de grupos con validación de límites (6–10), nombres únicos y bloqueo de borrado con historial o resultados asociados.
+  - `/admin/status`: diagnóstico de entorno, sesión, perfil/rol, RLS, datos semilla y Realtime.
+  - `useAdminScoreboard`: carga inicial, suscripciones Realtime, refresco, estado ocupado por grupo/movimiento, prevención de doble envío y fallback local en modo demo.
+  - Indicadores del panel orientados a operación (grupos activos, movimientos, rol y sincronización); no se destacan totales globales ni líderes durante la competencia.
+  - Permisos aplicados en UI y en servidor: Helper registra puntos sin deshacer/gestionar; Admin/Superadmin gestionan grupos y revierten; Observer solo consulta.
+  - Operaciones críticas mediante RPC SQL transaccionales en `20261218000005_admin_scoring_rpc.sql`, con validación de perfil activo/rol, bloqueos de concurrencia, doble reversión atómica, bulk transaccional y DML directo revocado sobre `groups` y `score_movements`.
+- **Backend Supabase (Etapas 4 y 5)**:
+  - 5 tablas relacionales, RLS, 4 roles fijos, protección contra escalación de privilegios, triggers de perfil y sincronización atómica de puntajes.
+  - Migraciones `20261217000001` a `20261218000005`, esquema consolidado `supabase/schema.sql` y seed idempotente.
+  - Realtime sobre competencias, grupos, movimientos y resultados.
+  - `npm run verify:supabase` verifica Data API, lectura pública del seed, bloqueos anónimos, Realtime y Auth.
+- **Pruebas y calidad**: 66 pruebas Vitest en 8 archivos (dominio, auth/permisos, acceso, acciones administrativas, contrato SQL de permisos/concurrencia y servicio RPC); `typecheck`, `lint`, `test` y `build` deben mantenerse en verde.
+- **Pendiente de despliegue manual**: aplicar en Supabase la migración `20261218000004_api_grants.sql` (si no estaba aplicada) y la nueva `20261218000005_admin_scoring_rpc.sql` antes de usar las operaciones de escritura del panel.
+- **Siguiente etapa prevista**: conectar la pantalla de proyección y la ceremonia de premiación a datos reales.

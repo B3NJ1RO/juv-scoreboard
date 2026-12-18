@@ -96,7 +96,20 @@ Para evitar errores humanos en la consola de control de puntos:
 
 ---
 
-## 7. Desacoplamiento de la Lógica de Negocio
+## 7. Operaciones Administrativas en Servidor (Etapa 5)
+
+El panel `/admin` no escribe directamente en `groups` ni `score_movements`. Las operaciones se ejecutan mediante RPC transaccionales:
+
+- `admin_record_score`: movimiento individual `quick` o `custom`; valida entero distinto de cero, grupo/competencia activos, perfil activo y rol `Superadmin`, `Admin` o `Helper`.
+- `admin_record_bulk_score`: crea un movimiento `bulk` por cada grupo activo dentro de una única transacción y devuelve los movimientos creados.
+- `admin_undo_score_movement`: solo `Superadmin`/`Admin`; bloquea el movimiento con `FOR UPDATE` y aplica una transición condicional para impedir dobles reversiones simultáneas.
+- `admin_create_group`, `admin_update_group`, `admin_delete_group`: solo `Superadmin`/`Admin`; validan límites 6–10, nombres únicos, color hexadecimal y bloquean la eliminación si existen movimientos o resultados asociados.
+
+La nota (`reason`) es opcional en todas las operaciones y se normaliza a `NULL` si está vacía; se admiten valores positivos, negativos y resultados por debajo de cero.
+
+---
+
+## 8. Desacoplamiento de la Lógica de Negocio
 
 Toda la lógica de dominio reside en `src/domain/`:
 - `src/domain/scoring/scoringEngine.ts`: Funciones puras de cálculo de puntuaciones, clasificación, creación de movimientos y validación de reversión.

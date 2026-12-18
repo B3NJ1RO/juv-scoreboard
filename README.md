@@ -100,6 +100,7 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
    ```
    Nunca pegues la `service_role`, `sb_secret_...` ni la Database Password en el frontend ni en el chat.
 3. En **SQL Editor** de Supabase ejecuta primero `supabase/schema.sql` y luego `supabase/seed.sql` (crea la competencia activa "Cena de Gala Juvenil" y 6 grupos en cero).
+   - Si ya aplicaste el esquema de la Etapa 4, ejecuta las migraciones pendientes en orden: `supabase/migrations/20261218000004_api_grants.sql` y `supabase/migrations/20261218000005_admin_scoring_rpc.sql`.
 4. En **Authentication → URL Configuration** define:
    - Site URL: `http://localhost:3000`
    - Redirect URLs: `http://localhost:3000/**`
@@ -130,4 +131,4 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 - [x] **Etapa 2**: Interfaz visual inicial, navegación administrativa (`/admin`, `/admin/history`, `/admin/settings`), pantalla de proyección independiente para OBS Studio (`/display`), componentes reutilizables (pantalla de carga, estados vacíos, modal, tarjetas métricas) y datos ficticios de prueba.
 - [x] **Etapa 3**: Modelo de grupos (6-10 grupos, estado activo), modelo de movimientos, lógica central de puntuación (valores positivos, negativos sin saldo mínimo, operaciones rápidas y globales), resolución matemática de empates, protocolo de reversión (deshacer con validación), pruebas unitarias con Vitest y documentación en `docs/SCORING_RULES.md`.
 - [x] **Etapa 4**: Integración de backend con Supabase (PostgreSQL, Auth y Realtime), 5 tablas relacionales con RLS y 4 roles fijos (Superadmin, Admin, Helper, Observer), protección contra escalación de privilegios, triggers de sincronización atómica, login (`/login`), protección de `/admin`, diagnóstico (`/admin/status`), seed de competencia y grupos, verificación automatizada (`npm run verify:supabase`) y documentación de base de datos y seguridad.
-- [ ] **Etapa 5**: Interfaz administrativa definitiva y ceremonia de premiación interactiva.
+- [x] **Etapa 5**: Panel administrativo conectado a Supabase: gestión real de grupos, puntuación individual/global con cantidades personalizadas y nota opcional, historial con operador, Realtime y reversión segura mediante RPC transaccionales con validación de rol y concurrencia en PostgreSQL.

@@ -88,11 +88,12 @@ juv-scoreboard/
 La aplicación aísla sus dos contextos mediante layouts dedicados completamente independientes:
 
 - **Rutas Administrativas (`/admin`)**:
-  - `AdminLayout`: Barra de navegación responsive con selector de rol ficticio, indicador de conexión local y enlaces directos.
-  - Subsecciones administrativas:
-    - `/admin` (`AdminDashboardPage`): Métricas de resumen (`StatCard`), parrilla de grupos (`GroupCardAdmin`) con botones rápidos (+/- 10, 50, 100), acciones en lote (`BulkActionPanel`), feed de auditoría y modal de confirmación para deshacer movimientos.
-    - `/admin/history` (`AdminHistoryPage`): Tabla completa de auditoría cronológica con filtros por grupo y reversión de puntos.
-    - `/admin/settings` (`AdminSettingsPage`): Configuración de 6 a 10 grupos, nombres personalizados, selector de paleta de colores y parámetros de captura para OBS Studio.
+  - `AdminLayout`: Barra de navegación responsive con selector de rol en modo demo, indicador de conexión y enlaces directos.
+  - Subsecciones administrativas conectadas a Supabase:
+    - `/admin` (`AdminDashboardPage`): indicadores operativos, tarjetas de grupos activos (`GroupCardAdmin`) con ±10/±50/±100 y cantidad personalizada, acciones globales (`BulkActionPanel` con cantidad libre y nota opcional), historial reciente (`HistoryFeedAdmin`) y confirmación de reversión.
+    - `/admin/history` (`AdminHistoryPage`): tabla cronológica real con filtro por grupo, operador, tipo, nota opcional y reversión segura.
+    - `/admin/settings` (`AdminSettingsPage`): creación, edición de nombre/color, activación/desactivación y eliminación de grupos con validación 6–10 e integridad de historial.
+  - Estado y acciones centralizados en `useAdminScoreboard`, que combina carga inicial, Realtime, recarga tras mutaciones, bloqueo de envíos duplicados y fallback local en modo demo.
 - **Rutas de Proyección (`/display`)**:
   - `DisplayLayout`: Lienzo inmersivo oscuro de alto contraste (`slate-950`) con iluminación ambiental sutil, sin barras ni menús administrativos.
   - Subsecciones de proyección:

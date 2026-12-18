@@ -218,6 +218,52 @@ export type Database = {
         Args: Record<string, never>;
         Returns: boolean;
       };
+      admin_record_score: {
+        Args: {
+          p_group_id: string;
+          p_points: number;
+          p_operation_type?: 'quick' | 'custom';
+          p_reason?: string | null;
+        };
+        Returns: ScoreMovementRow;
+      };
+      admin_record_bulk_score: {
+        Args: {
+          p_competition_id: string;
+          p_points: number;
+          p_reason?: string | null;
+        };
+        Returns: ScoreMovementRow[];
+      };
+      admin_undo_score_movement: {
+        Args: {
+          p_movement_id: string;
+        };
+        Returns: ScoreMovementRow;
+      };
+      admin_create_group: {
+        Args: {
+          p_competition_id: string;
+          p_name: string;
+          p_color: string;
+        };
+        Returns: GroupRow;
+      };
+      admin_update_group: {
+        Args: {
+          p_group_id: string;
+          p_name: string;
+          p_color: string;
+          p_is_active: boolean;
+        };
+        Returns: GroupRow;
+      };
+      admin_delete_group: {
+        Args: {
+          p_group_id: string;
+        };
+        Returns: boolean;
+      };
     };
     Enums: {
       user_role: UserRole;

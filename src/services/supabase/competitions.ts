@@ -3,14 +3,15 @@ import type {
   CompetitionResultRow,
   CompetitionRow,
   GroupRow,
+  ProfileRow,
   ScoreMovementRow,
-  ScoreOperationType,
 } from '@/types/database';
 
+function toError(error: { message: string }): Error {
+  return new Error(error.message);
+}
+
 export class CompetitionDataService {
-  /**
-   * Obtiene la competencia activa actual o la más reciente.
-   */
   async getActiveCompetition(): Promise<CompetitionRow | null> {
     if (!isSupabaseConfigured()) return null;
     const client = getSupabaseClient();
@@ -23,13 +24,10 @@ export class CompetitionDataService {
       .limit(1)
       .maybeSingle();
 
-    if (error || !data) return null;
-    return data as CompetitionRow;
+    if (error) throw toError(error);
+    return (data as CompetitionRow | null) ?? null;
   }
 
-  /**
-   * Obtiene los grupos de una competencia ordenados por puntuación.
-   */
   async getGroups(competitionId: string): Promise<GroupRow[]> {
     if (!isSupabaseConfigured()) return [];
     const client = getSupabaseClient();
@@ -38,16 +36,13 @@ export class CompetitionDataService {
       .from('groups')
       .select('*')
       .eq('competition_id', competitionId)
-      .order('score', { ascending: false })
-      .order('display_order', { ascending: true });
+      .order('display_order', { ascending: true })
+      .order('name', { ascending: true });
 
-    if (error || !data) return [];
-    return data as GroupRow[];
+    if (error) throw toError(error);
+    return (data ?? []) as GroupRow[];
   }
 
-  /**
-   * Obtiene el historial de movimientos de puntuación ordenados cronológicamente.
-   */
   async getScoreMovements(competitionId: string, limit = 50): Promise<ScoreMovementRow[]> {
     if (!isSupabaseConfigured()) return [];
     const client = getSupabaseClient();
@@ -59,20 +54,27 @@ export class CompetitionDataService {
       .order('created_at', { ascending: false })
       .limit(limit);
 
-    if (error || !data) return [];
-    return data as ScoreMovementRow[];
+    if (error) throw toError(error);
+    return (data ?? []) as ScoreMovementRow[];
   }
 
-  /**
-   * Registra un movimiento de puntuación en PostgreSQL.
-   * La base de datos actualiza automáticamente el campo `score` del grupo mediante trigger.
-   */
+  async getProfiles(): Promise<ProfileRow[]> {
+    if (!isSupabaseConfigured()) return [];
+    const client = getSupabaseClient();
+
+    const { data, error } = await client
+      .from('profiles')
+      .select('*')
+      .order('email', { ascending: true });
+
+    if (error) throw toError(error);
+    return (data ?? []) as ProfileRow[];
+  }
+
   async recordScoreMovement(payload: {
-    competitionId: string;
     groupId: string;
     points: number;
-    operationType: ScoreOperationType;
-    createdBy: string;
+    operationType: 'quick' | 'custom';
     reason?: string;
   }): Promise<{ data: ScoreMovementRow | null; error: Error | null }> {
     if (!isSupabaseConfigured()) {
@@ -80,60 +82,129 @@ export class CompetitionDataService {
     }
 
     const client = getSupabaseClient();
-    const { data, error } = await client
-      .from('score_movements')
-      .insert({
-        competition_id: payload.competitionId,
-        group_id: payload.groupId,
-        points: payload.points,
-        operation_type: payload.operationType,
-        reason: payload.reason ?? null,
-        created_by: payload.createdBy,
-        undone: false,
-      })
-      .select()
-      .single();
+    const { data, error } = await client.rpc('admin_record_score', {
+      p_group_id: payload.groupId,
+      p_points: payload.points,
+      p_operation_type: payload.operationType,
+      p_reason: payload.reason?.trim() || null,
+    });
 
     if (error) {
-      return { data: null, error: new Error(error.message) };
+      return { data: null, error: toError(error) };
     }
 
-    return { data: data as ScoreMovementRow, error: null };
+    return { data: (data as ScoreMovementRow | null) ?? null, error: null };
   }
 
-  /**
-   * Anula (deshace) un movimiento de puntuación existente.
-   * La base de datos descuenta los puntos automáticamente mediante trigger.
-   */
+  async recordBulkScore(payload: {
+    competitionId: string;
+    points: number;
+    reason?: string;
+  }): Promise<{ data: ScoreMovementRow[]; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: [], error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_record_bulk_score', {
+      p_competition_id: payload.competitionId,
+      p_points: payload.points,
+      p_reason: payload.reason?.trim() || null,
+    });
+
+    if (error) {
+      return { data: [], error: toError(error) };
+    }
+
+    return { data: (data ?? []) as ScoreMovementRow[], error: null };
+  }
+
   async undoScoreMovement(payload: {
     movementId: string;
-    undoneBy: string;
+  }): Promise<{ data: ScoreMovementRow | null; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_undo_score_movement', {
+      p_movement_id: payload.movementId,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return { data: (data as ScoreMovementRow | null) ?? null, error: null };
+  }
+
+  async createGroup(payload: {
+    competitionId: string;
+    name: string;
+    color: string;
+  }): Promise<{ data: GroupRow | null; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_create_group', {
+      p_competition_id: payload.competitionId,
+      p_name: payload.name,
+      p_color: payload.color,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return { data: (data as GroupRow | null) ?? null, error: null };
+  }
+
+  async updateGroup(payload: {
+    groupId: string;
+    name: string;
+    color: string;
+    isActive: boolean;
+  }): Promise<{ data: GroupRow | null; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_update_group', {
+      p_group_id: payload.groupId,
+      p_name: payload.name,
+      p_color: payload.color,
+      p_is_active: payload.isActive,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return { data: (data as GroupRow | null) ?? null, error: null };
+  }
+
+  async deleteGroup(payload: {
+    groupId: string;
   }): Promise<{ success: boolean; error: Error | null }> {
     if (!isSupabaseConfigured()) {
       return { success: false, error: new Error('Supabase no está configurado') };
     }
 
     const client = getSupabaseClient();
-    const { error } = await client
-      .from('score_movements')
-      .update({
-        undone: true,
-        undone_at: new Date().toISOString(),
-        undone_by: payload.undoneBy,
-      })
-      .eq('id', payload.movementId)
-      .eq('undone', false); // Garantiza que no se anule doblemente
+    const { data, error } = await client.rpc('admin_delete_group', {
+      p_group_id: payload.groupId,
+    });
 
     if (error) {
-      return { success: false, error: new Error(error.message) };
+      return { success: false, error: toError(error) };
     }
 
-    return { success: true, error: null };
+    return { success: data === true, error: null };
   }
 
-  /**
-   * Obtiene los resultados finales publicados para el podio de ceremonia.
-   */
   async getCompetitionResults(competitionId: string): Promise<CompetitionResultRow[]> {
     if (!isSupabaseConfigured()) return [];
     const client = getSupabaseClient();
@@ -144,8 +215,8 @@ export class CompetitionDataService {
       .eq('competition_id', competitionId)
       .order('rank', { ascending: true });
 
-    if (error || !data) return [];
-    return data as CompetitionResultRow[];
+    if (error) throw toError(error);
+    return (data ?? []) as CompetitionResultRow[];
   }
 }
 

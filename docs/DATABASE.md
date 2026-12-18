@@ -206,6 +206,7 @@ Las migraciones se encuentran modularizadas en `supabase/migrations/`:
 - `20261217000002_security_rls_and_roles.sql`
 - `20261217000003_realtime_and_triggers.sql`
 - `20261218000004_api_grants.sql`
+- `20261218000005_admin_scoring_rpc.sql`
 
 O de manera consolidada en:
 - `supabase/schema.sql` (para pegar directamente en el **SQL Editor** del Dashboard de Supabase).
@@ -229,15 +230,17 @@ REVOKE ALL ON TABLE public.competitions FROM anon;
 GRANT SELECT ON TABLE public.competitions TO anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.competitions TO authenticated;
 
--- groups: lectura pública; mutaciones solo autenticados sujetos a RLS
+-- groups: lectura pública; sin DML directo para authenticated
 REVOKE ALL ON TABLE public.groups FROM anon;
 GRANT SELECT ON TABLE public.groups TO anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.groups TO authenticated;
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.groups FROM authenticated;
+GRANT SELECT ON TABLE public.groups TO authenticated;
 
--- score_movements: lectura pública; mutaciones solo autenticados sujetos a RLS
+-- score_movements: lectura pública; sin DML directo para authenticated
 REVOKE ALL ON TABLE public.score_movements FROM anon;
 GRANT SELECT ON TABLE public.score_movements TO anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.score_movements TO authenticated;
+REVOKE INSERT, UPDATE, DELETE ON TABLE public.score_movements FROM authenticated;
+GRANT SELECT ON TABLE public.score_movements TO authenticated;
 
 -- competition_results: lectura pública; mutaciones solo autenticados sujetos a RLS
 REVOKE ALL ON TABLE public.competition_results FROM anon;
@@ -248,6 +251,21 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.competition_results TO auth
 `public.profiles` **no** tiene `GRANT` para `anon`. Las políticas RLS de las tablas restantes siguen filtrando cada operación por rol (`Superadmin`, `Admin`, `Helper`, `Observer`).
 
 Las funciones helper de RLS (`get_current_user_role`, `is_superadmin`, `is_admin_or_superadmin`, `can_record_scores`) solo son ejecutables por `authenticated`. Las funciones de trigger (`handle_new_user`, `enforce_profile_role_protection`, `sync_group_score_from_movement`) tienen `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`, ya que solo las invoca PostgreSQL al disparar los triggers.
+
+### 8.1.1. RPC transaccionales de administración (Etapa 5)
+
+La migración `20261218000005_admin_scoring_rpc.sql` y la sección 8.1 de `supabase/schema.sql` definen funciones `SECURITY DEFINER` con `search_path = public, pg_temp`. La función interna `require_active_operator` exige sesión, perfil activo y rol autorizado; no es ejecutable por la API. Las RPC expuestas solo tienen `GRANT EXECUTE` para `authenticated`:
+
+| RPC | Roles permitidos | Comportamiento |
+|---|---|---|
+| `admin_record_score(p_group_id, p_points, p_operation_type, p_reason)` | Superadmin, Admin, Helper | Valida entero distinto de cero, operación `quick`/`custom`, grupo activo y competencia activa; inserta el movimiento con `created_by = auth.uid()`. El trigger actualiza el score atómicamente. |
+| `admin_record_bulk_score(p_competition_id, p_points, p_reason)` | Superadmin, Admin, Helper | Valida competencia activa y grupos activos; inserta un movimiento `bulk` por grupo dentro de una sola transacción y devuelve las filas creadas. |
+| `admin_undo_score_movement(p_movement_id)` | Superadmin, Admin | Bloquea el movimiento con `FOR UPDATE`, rechaza movimientos ya revertidos y actualiza `undone`, `undone_at` y `undone_by` con `WHERE id = p_movement_id AND undone = false`. El trigger descuenta los puntos una sola vez. |
+| `admin_create_group(p_competition_id, p_name, p_color)` | Superadmin, Admin | Bloquea la competencia, valida nombre/color, máximo de grupos, escritura única y asignación de orden; inserta el grupo. |
+| `admin_update_group(p_group_id, p_name, p_color, p_is_active)` | Superadmin, Admin | Valida nombre/color/estado, bloquea la competencia y el grupo, comprueba duplicados y actualiza. |
+| `admin_delete_group(p_group_id)` | Superadmin, Admin | Bloquea competencia y grupo, exige respetar `min_groups`, rechaza grupos con movimientos o resultados y elimina solo si no hay restricciones. |
+
+Las operaciones de escritura directa (`INSERT`, `UPDATE`, `DELETE`) de `authenticated` sobre `groups` y `score_movements` quedan revocadas; cualquier mutación debe pasar por estas RPC. `SELECT` sigue disponible públicamente para las pantallas de proyección.
 
 ### 8.2. Seed idempotente (`supabase/seed.sql`)
 - Inserta (si no existe, según UUID fijo) la competencia activa:

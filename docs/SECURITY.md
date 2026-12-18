@@ -1,6 +1,6 @@
 # Modelo de Seguridad y Control de Acceso - Scoreboard Juvenil
 
-Este documento establece las directivas de seguridad, el modelo de control de acceso basado en roles (RBAC), la implementación de Row Level Security (RLS) y los mecanismos de prevención contra escalación de privilegios implementados en la **Etapa 4**.
+Este documento establece las directivas de seguridad, el modelo de control de acceso basado en roles (RBAC), la implementación de Row Level Security (RLS) y los mecanismos de prevención contra escalación de privilegios implementados en las **Etapas 4 y 5**.
 
 ---
 
@@ -100,17 +100,25 @@ RLS está activado en las 5 tablas de la aplicación:
 
 ### 5.3. `public.groups`
 - **SELECT**: Público (`TO anon, authenticated USING (true)`).
-- **INSERT / UPDATE / DELETE**: Restringido a `Superadmin` y `Admin`. Los Helpers actualizan el puntaje de manera indirecta y atómica a través de `score_movements`.
+- **DML directo**: `INSERT`, `UPDATE` y `DELETE` están revocados para `authenticated`. Las mutaciones solo se realizan mediante las RPC `admin_create_group`, `admin_update_group` y `admin_delete_group`, que exigen rol `Superadmin` o `Admin`, perfil activo, bloqueo de competencia/grupo y validación de límites e integridad.
+- Los Helpers no pueden mutar grupos; los cambios de puntaje se realizan exclusivamente a través de `score_movements`.
 
 ### 5.4. `public.score_movements`
 - **SELECT**: Público (`TO anon, authenticated USING (true)`).
-- **INSERT**: Permitido a `Superadmin`, `Admin` y `Helper`. Requiere `auth.uid() = created_by`.
-- **UPDATE (Undo)**: Restringido a `Superadmin` y `Admin`. Requiere `undone_by = auth.uid()`. Los Helpers no tienen autorización para deshacer.
-- **DELETE**: Bloqueado para todos; solo `Superadmin` en mantenimiento extraordinario.
+- **DML directo**: `INSERT`, `UPDATE` y `DELETE` están revocados para `authenticated`; las políticas RLS históricas se conservan como defensa adicional.
+- **Registro**: `admin_record_score` (Superadmin, Admin, Helper) y `admin_record_bulk_score` (Superadmin, Admin, Helper) validan perfil activo, rol, grupo/competencia activa y cantidad entera distinta de cero; asignan `created_by = auth.uid()` del lado servidor.
+- **Reversión**: `admin_undo_score_movement` (Superadmin, Admin) bloquea la fila con `FOR UPDATE`, rechaza movimientos ya revertidos y ejecuta una transición condicional `undone = false` para impedir dobles reversiones concurrentes. El trigger descuenta los puntos una sola vez.
 
 ### 5.5. `public.competition_results`
 - **SELECT**: Público (`TO anon, authenticated USING (true)`).
 - **ALL**: Restringido a `Superadmin` y `Admin`.
+
+### 5.6. RPC `SECURITY DEFINER`
+- Todas las funciones administrativas usan `SET search_path = public, pg_temp`.
+- La función interna `require_active_operator` valida sesión (`auth.uid()`), existencia/actividad del perfil y rol permitido; su `EXECUTE` está revocado para `PUBLIC`, `anon` y `authenticated`.
+- Las RPC públicas solo tienen `GRANT EXECUTE` para `authenticated` y revocan `PUBLIC`/`anon`; no son invocables sin sesión.
+- La gestión de grupos bloquea la fila de competencia (`FOR UPDATE`) para serializar creación/edición/eliminación y evitar carreras de límites o nombres duplicados.
+- La puntuación usa bloqueo `FOR KEY SHARE` sobre grupos para impedir borrados concurrentes sin serializar los incrementos atómicos del trigger de score.
 
 ---
 
@@ -132,7 +140,7 @@ RLS está activado en las 5 tablas de la aplicación:
 
 - **Defensa en profundidad**: además de RLS, `supabase/schema.sql` (sección 11) y la migración `20261218000004_api_grants.sql` revocan privilegios por defecto y otorgan permisos explícitos.
 - **`anon`**: solo `GRANT SELECT` sobre `competitions`, `groups`, `score_movements` y `competition_results` para permitir la proyección pública `/display` sin login. Sin acceso a `profiles` ni escritura en ninguna tabla.
-- **`authenticated`**: puede leer las tablas de evento y `profiles`; las mutaciones quedan acotadas por las políticas RLS y los triggers. Los `GRANT` de escritura no otorgan permisos por sí mismos sin una política RLS que los permita.
+- **`authenticated`**: puede leer las tablas de evento y `profiles`; `groups` y `score_movements` solo permiten `SELECT` directo. Las escrituras de puntuación y grupos pasan por las RPC de la migración `20261218000005_admin_scoring_rpc.sql`, que revalidan rol y estado del perfil en PostgreSQL. `competitions` y `competition_results` mantienen sus políticas RLS actuales.
 - **Funciones helper de RLS**: `EXECUTE` revocado para `PUBLIC` y `anon`, concedido solo a `authenticated`.
 - **Funciones de trigger**: `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`; solo PostgreSQL las ejecuta al disparar los triggers, por lo que no son invocables vía API/RPC.
 - **Detección de escalación**: aunque un usuario `authenticated` reciba permisos de escritura, no puede modificar `role` en `profiles` salvo que sea `Superadmin` (trigger `enforce_profile_role_protection` + política RLS).

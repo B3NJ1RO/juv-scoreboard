@@ -1,91 +1,208 @@
-import React, { useState } from 'react';
-import type { ScoreEntry } from '@/types';
-import { MOCK_GROUPS, MOCK_HISTORY, formatTimestamp } from '@/utils';
-import { Card, Button, ScoreBadge, Modal, EmptyState } from '@/components/common';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import type { ScoreMovementRow } from '@/types/database';
+import { formatTimestamp, resolveOperatorName } from '@/utils';
+import {
+  Card,
+  Button,
+  Badge,
+  ScoreBadge,
+  Modal,
+  EmptyState,
+  LoadingScreen,
+} from '@/components/common';
+import { useAdminScoreboard, useAuth } from '@/hooks';
+
+interface Feedback {
+  type: 'success' | 'error';
+  message: string;
+}
+
+const OPERATION_LABELS: Record<ScoreMovementRow['operation_type'], string> = {
+  quick: 'Rápido',
+  custom: 'Personalizado',
+  bulk: 'Global',
+  undo: 'Ajuste',
+};
 
 export const AdminHistoryPage: React.FC = () => {
-  const [history] = useState<ScoreEntry[]>(MOCK_HISTORY);
+  const { permissions, isConfigured } = useAuth();
+  const {
+    competition,
+    groups,
+    movements,
+    profiles,
+    status,
+    isLoading,
+    error,
+    refresh,
+    undoMovement,
+    pendingMovementIds,
+  } = useAdminScoreboard();
+
   const [filterGroupId, setFilterGroupId] = useState<string>('all');
-  const [undoModalOpen, setUndoModalOpen] = useState(false);
-  const [selectedEntry, setSelectedEntry] = useState<ScoreEntry | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<ScoreMovementRow | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const feedbackTimerRef = useRef<number | undefined>(undefined);
 
-  const groupMap = new Map(MOCK_GROUPS.map((g) => [g.id, g]));
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
-  const filteredHistory = history.filter((entry) => {
+  const showFeedback = useCallback((next: Feedback) => {
+    setFeedback(next);
+    if (feedbackTimerRef.current) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      setFeedback(null);
+    }, 4500);
+  }, []);
+
+  const groupMap = new Map(groups.map((group) => [group.id, group]));
+
+  const filteredHistory = movements.filter((entry) => {
     if (filterGroupId === 'all') return true;
-    return entry.groupId === filterGroupId;
+    return entry.group_id === filterGroupId;
   });
 
-  const handleOpenUndo = (entry: ScoreEntry) => {
+  const openUndo = (entry: ScoreMovementRow) => {
     setSelectedEntry(entry);
-    setUndoModalOpen(true);
+    setUndoError(null);
   };
 
-  const handleConfirmUndo = () => {
-    if (selectedEntry) {
-      const group = groupMap.get(selectedEntry.groupId);
-      const points = selectedEntry.points ?? selectedEntry.delta ?? 0;
-      setFeedback(
-        `Se ha revertido el movimiento de ${points} pts para "${group ? group.name : 'Grupo'}"`
-      );
-      setTimeout(() => setFeedback(null), 3000);
-    }
-    setUndoModalOpen(false);
+  const closeUndo = () => {
+    if (selectedEntry && pendingMovementIds.has(selectedEntry.id)) return;
     setSelectedEntry(null);
+    setUndoError(null);
   };
+
+  const confirmUndo = async () => {
+    if (!selectedEntry) return;
+    setUndoError(null);
+    const group = groupMap.get(selectedEntry.group_id);
+    const result = await undoMovement(selectedEntry.id);
+    if (result.success) {
+      const points = selectedEntry.points;
+      showFeedback({
+        type: 'success',
+        message: `Movimiento de ${points > 0 ? `+${points}` : points} pts revertido en ${
+          group?.name ?? 'el grupo'
+        }.`,
+      });
+      setSelectedEntry(null);
+    } else {
+      setUndoError(result.error ?? 'No se pudo revertir el movimiento.');
+    }
+  };
+
+  const isUndoing = Boolean(
+    selectedEntry && pendingMovementIds.has(selectedEntry.id)
+  );
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800">
         <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-purple-950 text-purple-300 border border-purple-800">
-            Auditoría
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-purple-950 text-purple-300 border border-purple-800">
+              Auditoría
+            </span>
+            <Badge variant={isConfigured ? 'info' : 'default'}>
+              {isConfigured ? (status === 'SUBSCRIBED' ? 'En vivo' : status) : 'Modo demo local'}
+            </Badge>
+          </div>
           <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1">
             Historial de Movimientos
           </h2>
           <p className="text-xs sm:text-sm text-slate-400">
-            Registro cronológico detallado de todos los puntos sumados, restados y revertidos.
+            {competition
+              ? `${competition.name} · grupo, puntos, operador, hora y nota opcional.`
+              : 'Registro cronológico de movimientos.'}
           </p>
         </div>
 
-        {/* Filter by Group */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <label htmlFor="groupFilter" className="text-xs text-slate-400">
-            Filtrar:
+            Filtrar por grupo:
           </label>
           <select
             id="groupFilter"
             value={filterGroupId}
-            onChange={(e) => setFilterGroupId(e.target.value)}
+            onChange={(event) => setFilterGroupId(event.target.value)}
             className="bg-slate-900 text-slate-200 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
           >
-            <option value="all">Todos los grupos ({history.length})</option>
-            {MOCK_GROUPS.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
+            <option value="all">Todos los grupos ({movements.length})</option>
+            {groups.map((group) => (
+              <option key={group.id} value={group.id}>
+                {group.name}
               </option>
             ))}
           </select>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void refresh()}
+            disabled={isLoading}
+          >
+            {isLoading ? 'Actualizando...' : 'Actualizar'}
+          </Button>
         </div>
       </div>
 
-      {/* Feedback Toast */}
       {feedback && (
-        <div className="p-3 rounded-xl bg-indigo-950 border border-indigo-700 text-indigo-200 text-xs font-semibold">
-          ✨ {feedback}
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`p-3 rounded-xl border text-xs font-semibold ${
+            feedback.type === 'error'
+              ? 'bg-rose-950/70 border-rose-800 text-rose-200'
+              : 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
+          }`}
+        >
+          {feedback.message}
         </div>
       )}
 
-      {/* History Table Card */}
-      {filteredHistory.length === 0 ? (
+      {!permissions.canUndoMovements && (
+        <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-400">
+          Tu rol <strong className="text-slate-200">{permissions.canViewAudits ? 'permite' : 'no permite'}</strong>{' '}
+          consultar la auditoría, pero solo Admin y Superadmin pueden deshacer movimientos.
+        </div>
+      )}
+
+      {isLoading ? (
+        <LoadingScreen
+          message="Cargando historial..."
+          submessage="Sincronizando movimientos y operadores"
+        />
+      ) : error && !competition ? (
+        <div className="space-y-4">
+          <div role="alert" className="p-4 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 text-sm">
+            {error}
+          </div>
+          <Button variant="secondary" onClick={() => void refresh()}>
+            Reintentar
+          </Button>
+        </div>
+      ) : error ? (
+        <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-800 text-amber-200 text-xs">
+          {error}
+        </div>
+      ) : filteredHistory.length === 0 ? (
         <EmptyState
-          title="Sin movimientos coincidentes"
-          description="No se encontraron registros de puntuación para el filtro seleccionado."
-          actionLabel="Ver todos los grupos"
-          onAction={() => setFilterGroupId('all')}
+          title="Sin movimientos registrados"
+          description={
+            filterGroupId === 'all'
+              ? 'Aún no hay movimientos de puntuación para esta competencia.'
+              : 'No hay movimientos para el grupo seleccionado.'
+          }
+          actionLabel={filterGroupId === 'all' ? undefined : 'Ver todos los grupos'}
+          onAction={filterGroupId === 'all' ? undefined : () => setFilterGroupId('all')}
         />
       ) : (
         <Card className="overflow-hidden p-0 border-slate-800">
@@ -96,23 +213,26 @@ export const AdminHistoryPage: React.FC = () => {
                   <th className="py-3 px-4 font-semibold">Hora</th>
                   <th className="py-3 px-4 font-semibold">Grupo</th>
                   <th className="py-3 px-4 font-semibold text-center">Puntos</th>
-                  <th className="py-3 px-4 font-semibold">Motivo / Actividad</th>
-                  <th className="py-3 px-4 font-semibold">Registrado Por</th>
+                  <th className="py-3 px-4 font-semibold">Tipo</th>
+                  <th className="py-3 px-4 font-semibold">Nota</th>
+                  <th className="py-3 px-4 font-semibold">Operador</th>
                   <th className="py-3 px-4 font-semibold text-right">Acción</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
                 {filteredHistory.map((entry) => {
-                  const group = groupMap.get(entry.groupId);
+                  const group = groupMap.get(entry.group_id);
+                  const isPending = pendingMovementIds.has(entry.id);
+
                   return (
                     <tr
                       key={entry.id}
                       className={`hover:bg-slate-800/40 transition-colors ${
-                        entry.undone ? 'opacity-40 line-through bg-slate-900/30' : ''
+                        entry.undone ? 'opacity-50' : ''
                       }`}
                     >
                       <td className="py-3.5 px-4 font-mono text-xs text-slate-400 whitespace-nowrap">
-                        {formatTimestamp(entry.timestamp)}
+                        {formatTimestamp(entry.created_at)}
                       </td>
                       <td className="py-3.5 px-4 font-bold text-white whitespace-nowrap">
                         <div className="flex items-center gap-2">
@@ -120,31 +240,49 @@ export const AdminHistoryPage: React.FC = () => {
                             className="w-3 h-3 rounded-full shrink-0 shadow-sm"
                             style={{ backgroundColor: group ? group.color : '#6366f1' }}
                           />
-                          <span>{group ? group.name : 'Grupo no encontrado'}</span>
+                          <span className={entry.undone ? 'line-through' : ''}>
+                            {group ? group.name : 'Grupo no encontrado'}
+                          </span>
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <ScoreBadge delta={entry.points ?? entry.delta ?? 0} size="sm" />
+                        <ScoreBadge delta={entry.points} size="sm" />
                       </td>
-                      <td className="py-3.5 px-4 text-slate-300 max-w-xs truncate">
-                        {entry.reason || 'Sin motivo registrado'}
+                      <td className="py-3.5 px-4 whitespace-nowrap">
+                        <Badge variant={entry.operation_type === 'bulk' ? 'info' : 'default'}>
+                          {OPERATION_LABELS[entry.operation_type]}
+                        </Badge>
+                      </td>
+                      <td className="py-3.5 px-4 text-slate-300 max-w-xs">
+                        <span className="line-clamp-2">{entry.reason ?? '—'}</span>
                       </td>
                       <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
-                        {entry.responsibleUser ?? entry.appliedBy}
+                        <div>{resolveOperatorName(entry.created_by, profiles)}</div>
+                        {entry.undone && entry.undone_at && (
+                          <div className="text-[11px] text-rose-300/80 mt-0.5">
+                            Revertido por {resolveOperatorName(entry.undone_by, profiles)} ·{' '}
+                            {formatTimestamp(entry.undone_at)}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        {!entry.undone ? (
+                        {entry.undone ? (
+                          <span className="text-[11px] text-slate-500 font-semibold uppercase">
+                            Revertido
+                          </span>
+                        ) : permissions.canUndoMovements ? (
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => handleOpenUndo(entry)}
+                            disabled={isPending}
+                            onClick={() => openUndo(entry)}
                             className="text-xs text-slate-400 hover:text-rose-400 hover:bg-rose-950/40"
                           >
-                            Deshacer
+                            {isPending ? 'Revirtiendo...' : 'Deshacer'}
                           </Button>
                         ) : (
-                          <span className="text-[11px] text-slate-500 font-semibold uppercase">
-                            Revertido
+                          <span className="text-[11px] text-slate-500 font-semibold">
+                            Solo Admin
                           </span>
                         )}
                       </td>
@@ -157,34 +295,75 @@ export const AdminHistoryPage: React.FC = () => {
         </Card>
       )}
 
-      {/* Undo Modal */}
+      {groups.length === 0 && competition && !isLoading && (
+        <Card className="text-xs text-slate-400">
+          No hay grupos configurados.{' '}
+          <Link to="/admin/settings" className="text-indigo-400 hover:text-indigo-300 font-semibold">
+            Ir a configuración de grupos
+          </Link>
+        </Card>
+      )}
+
       <Modal
-        isOpen={undoModalOpen}
-        onClose={() => setUndoModalOpen(false)}
-        title="Confirmación de Auditoría"
-        description="Reversión segura de puntuación con registro de cambios"
+        isOpen={Boolean(selectedEntry)}
+        onClose={closeUndo}
+        title="Confirmar reversión"
+        description="El movimiento original no se borra; queda marcado como revertido en la auditoría."
         footer={
           <>
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setUndoModalOpen(false)}
+              onClick={closeUndo}
+              disabled={isUndoing}
             >
               Cancelar
             </Button>
             <Button
               variant="danger"
               size="sm"
-              onClick={handleConfirmUndo}
+              onClick={() => void confirmUndo()}
+              disabled={isUndoing}
             >
-              Confirmar y Revertir
+              {isUndoing ? 'Revirtiendo...' : 'Confirmar y revertir'}
             </Button>
           </>
         }
       >
-        <p className="text-xs text-slate-300 leading-relaxed">
-          ¿Estás seguro de que deseas revertir este movimiento? La puntuación del grupo se ajustará en el marcador y la acción quedará asentada como revertida.
-        </p>
+        {selectedEntry && (
+          <div className="space-y-3">
+            <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-1.5 text-xs">
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-400">Grupo:</span>
+                <span className="font-bold text-white">
+                  {groupMap.get(selectedEntry.group_id)?.name ?? 'Grupo no encontrado'}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-400">Puntos:</span>
+                <ScoreBadge delta={selectedEntry.points} size="sm" />
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-400">Operador original:</span>
+                <span className="text-slate-300">
+                  {resolveOperatorName(selectedEntry.created_by, profiles)}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-400">Nota:</span>
+                <span className="text-slate-300 text-right">
+                  {selectedEntry.reason || 'Sin nota'}
+                </span>
+              </div>
+            </div>
+
+            {undoError && (
+              <p role="alert" className="text-xs text-rose-300 font-medium">
+                {undoError}
+              </p>
+            )}
+          </div>
+        )}
       </Modal>
     </div>
   );

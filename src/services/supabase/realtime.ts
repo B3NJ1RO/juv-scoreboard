@@ -120,7 +120,9 @@ export class RealtimeService {
     return {
       channelName,
       unsubscribe: async () => {
-        this.activeChannels.delete(channelName);
+        if (this.activeChannels.get(channelName) === channel) {
+          this.activeChannels.delete(channelName);
+        }
         await client.removeChannel(channel);
       },
     };

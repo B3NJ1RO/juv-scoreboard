@@ -1,3 +1,5 @@
+import type { ProfileRow } from '@/types/database';
+
 export function formatPoints(points: number): string {
   if (points > 0) {
     return `+${points}`;
@@ -12,4 +14,14 @@ export function formatTimestamp(isoString: string): string {
   } catch {
     return isoString;
   }
+}
+
+export function resolveOperatorName(
+  userId: string | null,
+  profiles: ProfileRow[]
+): string {
+  if (!userId) return 'Sistema';
+  const profile = profiles.find((item) => item.id === userId);
+  if (!profile) return 'Operador';
+  return profile.full_name?.trim() || profile.email || 'Operador';
 }

@@ -205,7 +205,7 @@ export const AdminLayout: React.FC = () => {
           <span>Ruta actual: <code className="text-slate-400">{location.pathname}</code></span>
         </div>
         <div>
-          Scoreboard Juvenil &bull; Etapa 4: Supabase Auth, Base de Datos &amp; Realtime
+          Scoreboard Juvenil &bull; Etapa 5: Panel Administrativo de Puntuación y Grupos
         </div>
       </footer>
     </div>
