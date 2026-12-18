@@ -1,0 +1,105 @@
+# Arquitectura del Sistema - Scoreboard Juvenil
+
+Este documento describe la arquitectura técnica, la estructura modular y los principios de diseño de **Scoreboard Juvenil** establecidos en la **Etapa 1**.
+
+---
+
+## 1. Visión General
+
+**Scoreboard Juvenil** es una plataforma web en tiempo real diseñada para administrar y proyectar puntuaciones de competencias juveniles (entre 6 y 10 grupos).
+
+El sistema está concebido bajo una arquitectura desacoplada en dos entornos visuales principales:
+1. **Entorno Administrativo (`/admin`)**: Diseñado para el registro ágil de puntos (+/- 10, 50, 100), acciones globales, auditoría, confirmación de deshacer y configuración de grupos y roles.
+2. **Entorno de Proyección (`/display`)**: Diseñado para pantallas gigantes y proyectores, con tipografía de alto contraste, animaciones fluidas para cambios de posición, resolución visual de empates y modo ceremonia de premiación.
+
+---
+
+## 2. Pila Tecnológica Base
+
+| Capa / Herramienta | Tecnología | Justificación |
+|---|---|---|
+| **Librería UI** | React 19 | Renderizado declarativo y eficiente basado en componentes modernos. |
+| **Lenguaje** | TypeScript (Modo Estricto) | Seguridad de tipos en tiempo de compilación, interfaces rigurosas y prevención de regresiones. |
+| **Herramienta de Construcción** | Vite 6 | Inicio instantáneo en desarrollo y empaquetado optimizado mediante Rollup. |
+| **Estilos** | Tailwind CSS v4 | Enfoque de utilidades moderno, ligero, sin CSS redundante y diseño responsivo inmediato. |
+| **Enrutamiento** | React Router v7 | Separación declarativa de rutas administrativas y de proyección con soporte para layouts anidados. |
+| **Animaciones** | Framer Motion | Transiciones declarativas y fluidas para el reordenamiento de posiciones y ceremonia. |
+| **Calidad de Código** | ESLint 9 (Flat Config) | Control de estándares, buenas prácticas de React y prevención de errores de tipado. |
+
+---
+
+## 3. Estructura Modular del Proyecto
+
+La estructura del código fuente (`src/`) se encuentra estrictamente organizada por responsabilidades:
+
+```text
+juv-scoreboard/
+├── public/                 # Recursos estáticos (favicons, assets públicos)
+├── docs/                   # Documentación técnica de arquitectura y diseño
+│   └── ARCHITECTURE.md     # Documento de arquitectura inicial
+├── src/
+│   ├── components/         # Componentes de UI reutilizables
+│   │   ├── common/         # Componentes transversales (Button, Card, Badge, etc.)
+│   │   ├── admin/          # Componentes específicos de la consola administrativa
+│   │   └── display/        # Componentes específicos de la pantalla de proyección
+│   ├── layouts/            # Estructuras visuales (shells) por contexto
+│   │   ├── AdminLayout.tsx # Layout administrativo con barra de herramientas y estado
+│   │   └── DisplayLayout.tsx # Layout de proyección inmersivo y sin distracciones
+│   ├── pages/              # Vistas de la aplicación asociadas a rutas
+│   │   ├── admin/          # Subvistas administrativas (Dashboard, Settings)
+│   │   ├── display/        # Subvistas de proyección (Scoreboard, Ceremony)
+│   │   ├── HomePage.tsx    # Portal de acceso / navegación principal
+│   │   └── NotFoundPage.tsx# Manejo de error 404
+│   ├── hooks/              # Custom hooks desacoplados para lógica de estado
+│   │   └── useScoreboard.ts# Contrato del estado del marcador y sincronización
+│   ├── services/           # Capa de infraestructura y servicios de datos
+│   │   └── storage.ts      # Adaptador de almacenamiento offline-first
+│   ├── types/              # Definición de tipos e interfaces TypeScript estrictas
+│   │   ├── auth.ts         # Roles fijos: Superadmin, Admin, Helper, Observer
+│   │   ├── group.ts        # Entidad Group y restricciones
+│   │   ├── score.ts        # Registro de puntos, acciones rápidas y payloads
+│   │   └── ceremony.ts     # Posiciones, empates compartidos y fases de podio
+│   ├── utils/              # Constantes y formateadores reutilizables
+│   │   ├── constants.ts    # Límites (6-10 grupos, acciones 10/50/100, colores)
+│   │   └── formatters.ts   # Formato numérico y de fechas/horas
+│   ├── styles/             # Configuración y capas de estilo globales
+│   │   └── index.css       # Directivas base de Tailwind CSS
+│   ├── App.tsx             # Configuración central del árbol de rutas
+│   └── main.tsx            # Punto de entrada de la aplicación React
+├── eslint.config.js        # Reglas de linting
+├── index.html              # Plantilla HTML base
+├── package.json            # Manifiesto del proyecto y scripts
+├── tsconfig.json           # Configuración del compilador TypeScript (strict: true)
+└── vite.config.ts          # Configuración del bundler Vite y alias de rutas (@/*)
+```
+
+---
+
+## 4. Separación de Entornos y Rutas
+
+La aplicación aísla sus dos contextos mediante layouts dedicados:
+
+- **Rutas Administrativas (`/admin`)**:
+  - Encabezado con estado de rol (`Superadmin`, `Admin`, `Helper`, `Observer`).
+  - Navegación interna entre control de puntos (`/admin`) y configuración de grupos (`/admin/settings`).
+  - Acceso directo para abrir la vista de proyección en una pestaña secundaria o monitor extendido.
+- **Rutas de Proyección (`/display`)**:
+  - Vista limpia de alto contraste optimizada para resolución de proyectores.
+  - Indicador sutil de pulso de sincronización.
+  - Alternancia entre el tablero regular en vivo (`/display`) y la ceremonia de premiación (`/display/ceremony`).
+
+---
+
+## 5. Roles Fijos del Sistema
+
+El modelo contempla 4 roles definidos:
+1. **Superadmin**: Control total sobre el sistema, grupos, roles y auditoría.
+2. **Admin**: Gestión de puntos, configuración de grupos y ceremonias.
+3. **Helper**: Asignación ágil de puntos en estaciones de juego.
+4. **Observer**: Modo lectura para visualización y verificación sin privilegios de edición.
+
+---
+
+## 6. Resiliencia y Funcionamiento Offline
+
+La capa de infraestructura en `src/services/storage.ts` define la abstracción `StorageService`, permitiendo almacenar en el navegador el estado completo del evento (grupos, puntos, auditoría) para tolerar caídas de conectividad y reconexiones automáticas en etapas posteriores.
