@@ -7,7 +7,7 @@ export const HomePage: React.FC = () => {
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center p-6">
       <div className="max-w-3xl w-full text-center space-y-6">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/60 border border-indigo-800 text-indigo-400 text-xs font-semibold uppercase tracking-wider">
-          Etapa 1 &bull; Arquitectura Base Inicial
+          Etapa 2 &bull; Layouts, Navegación y Vistas Base
         </div>
 
         <h1 className="text-4xl sm:text-6xl font-black tracking-tight bg-gradient-to-r from-white via-indigo-200 to-indigo-400 bg-clip-text text-transparent">

@@ -1,32 +1,96 @@
-import React from 'react';
-import { motion } from 'framer-motion';
+import React, { useState } from 'react';
+import { AnimatePresence } from 'framer-motion';
+import type { Group } from '@/types';
+import { MOCK_GROUPS } from '@/utils';
+import { ObsHeader, LeaderboardRow, DisplayTicker } from '@/components/display';
+import { LoadingScreen, EmptyState } from '@/components/common';
 
 export const ScoreboardDisplayPage: React.FC = () => {
-  return (
-    <div className="w-full max-w-6xl mx-auto flex flex-col items-center justify-center text-center space-y-6">
-      <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.5 }}
-        className="space-y-4"
-      >
-        <span className="inline-block px-4 py-1.5 rounded-full text-xs font-bold tracking-widest uppercase bg-indigo-950 border border-indigo-700 text-indigo-300">
-          Proyección en Directo &bull; Vista de Sala
-        </span>
-        <h2 className="text-4xl sm:text-5xl font-black tracking-tight text-white">
-          Tabla de Posiciones
-        </h2>
-        <p className="text-slate-400 max-w-xl mx-auto text-base">
-          Esta vista está optimizada para proyectores de alto brillo y pantallas gigantes. Soporta empates dinámicos con posiciones compartidas y transiciones animadas.
-        </p>
-      </motion.div>
+  const [groups, setGroups] = useState<Group[]>(MOCK_GROUPS);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
-      <div className="w-full max-w-2xl p-10 border border-slate-800 rounded-2xl bg-slate-900/40 backdrop-blur-md">
-        <div className="flex items-center justify-center gap-3 text-slate-400 text-sm">
-          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-          <span>Esperando datos del marcador (Etapa 1 &bull; Andamiaje completo)</span>
+  // Calculate ranks handling ties (standard competition ranking: 1, 2, 2, 4...)
+  const sorted = [...groups].sort((a, b) => b.score - a.score);
+  const maxScore = sorted[0]?.score ?? 1;
+
+  // Compute ranks and identify ties
+  const rankedGroups = sorted.map((group, index, array) => {
+    let rank = 1;
+    for (let i = 0; i < index; i++) {
+      if ((array[i]?.score ?? 0) > group.score) {
+        rank = i + 2;
+      }
+    }
+
+    // Check if another group has identical score
+    const isTied = array.some((other) => other.id !== group.id && other.score === group.score);
+
+    return {
+      group,
+      rank,
+      isTied,
+    };
+  });
+
+  return (
+    <div className="w-full flex flex-col justify-between min-h-[calc(100vh-4rem)]">
+      {/* OBS Top Event Header */}
+      <div>
+        <ObsHeader
+          title="Cena de Gala Juvenil"
+          subtitle="Tablero General de Posiciones &bull; En Vivo"
+        />
+
+        {/* Development helpers: Subtle toggle for testing loading & empty states */}
+        <div className="flex justify-end gap-2 mb-4 opacity-40 hover:opacity-100 transition-opacity">
+          <button
+            onClick={() => setIsLoading(!isLoading)}
+            className="text-[10px] bg-slate-900 border border-slate-800 text-slate-400 hover:text-white px-2 py-0.5 rounded cursor-pointer"
+          >
+            {isLoading ? 'Modo Normal' : 'Simular Carga'}
+          </button>
+          <button
+            onClick={() => setGroups(groups.length > 0 ? [] : MOCK_GROUPS)}
+            className="text-[10px] bg-slate-900 border border-slate-800 text-slate-400 hover:text-white px-2 py-0.5 rounded cursor-pointer"
+          >
+            {groups.length > 0 ? 'Simular Vacío' : 'Restaurar Datos'}
+          </button>
         </div>
       </div>
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col justify-center">
+        {isLoading ? (
+          <LoadingScreen
+            message="Actualizando Marcador de Proyección..."
+            submessage="Calculando posiciones y empates para transmisión en vivo"
+          />
+        ) : groups.length === 0 ? (
+          <EmptyState
+            title="Tablero de Proyección en Espera"
+            description="El evento aún no ha iniciado o no se han cargado grupos para proyectar. La transmisión se actualizará en cuanto se activen los grupos."
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 my-auto">
+            <AnimatePresence mode="popLayout">
+              {rankedGroups.map(({ group, rank, isTied }) => (
+                <LeaderboardRow
+                  key={group.id}
+                  group={group}
+                  rank={rank}
+                  isTied={isTied}
+                  maxScore={maxScore}
+                />
+              ))}
+            </AnimatePresence>
+          </div>
+        )}
+      </div>
+
+      {/* OBS Bottom Activity Ticker */}
+      <DisplayTicker
+        message="⚡ ¡Fénix Radiante lidera con 850 pts! Titanes Azules y Leones Dorados empatan en 2° puesto con 720 pts."
+      />
     </div>
   );
 };

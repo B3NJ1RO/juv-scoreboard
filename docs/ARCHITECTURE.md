@@ -77,20 +77,35 @@ juv-scoreboard/
 
 ## 4. Separación de Entornos y Rutas
 
-La aplicación aísla sus dos contextos mediante layouts dedicados:
+La aplicación aísla sus dos contextos mediante layouts dedicados completamente independientes:
 
 - **Rutas Administrativas (`/admin`)**:
-  - Encabezado con estado de rol (`Superadmin`, `Admin`, `Helper`, `Observer`).
-  - Navegación interna entre control de puntos (`/admin`) y configuración de grupos (`/admin/settings`).
-  - Acceso directo para abrir la vista de proyección en una pestaña secundaria o monitor extendido.
+  - `AdminLayout`: Barra de navegación responsive con selector de rol ficticio, indicador de conexión local y enlaces directos.
+  - Subsecciones administrativas:
+    - `/admin` (`AdminDashboardPage`): Métricas de resumen (`StatCard`), parrilla de grupos (`GroupCardAdmin`) con botones rápidos (+/- 10, 50, 100), acciones en lote (`BulkActionPanel`), feed de auditoría y modal de confirmación para deshacer movimientos.
+    - `/admin/history` (`AdminHistoryPage`): Tabla completa de auditoría cronológica con filtros por grupo y reversión de puntos.
+    - `/admin/settings` (`AdminSettingsPage`): Configuración de 6 a 10 grupos, nombres personalizados, selector de paleta de colores y parámetros de captura para OBS Studio.
 - **Rutas de Proyección (`/display`)**:
-  - Vista limpia de alto contraste optimizada para resolución de proyectores.
-  - Indicador sutil de pulso de sincronización.
-  - Alternancia entre el tablero regular en vivo (`/display`) y la ceremonia de premiación (`/display/ceremony`).
+  - `DisplayLayout`: Lienzo inmersivo oscuro de alto contraste (`slate-950`) con iluminación ambiental sutil, sin barras ni menús administrativos.
+  - Subsecciones de proyección:
+    - `/display` (`ScoreboardDisplayPage`): Tablero general de posiciones con diseño adaptativo de 1 a 2 columnas para 16:9, medidores proporcionales de puntaje, transiciones fluidas con Framer Motion y soporte completo de empates (posiciones compartidas: 1°, 2°, 2°, 4°...).
+    - `/display/ceremony` (`CeremonyDisplayPage`): Podio festivo de 3 niveles (Oro, Plata, Bronce) para la gran final.
+    - Componentes de soporte para OBS: `ObsHeader` (título del evento, reloj en vivo sincronizado) y `DisplayTicker` (cintillo inferior con último movimiento).
 
 ---
 
-## 5. Roles Fijos del Sistema
+## 5. Componentes Reutilizables y Estados Visuales
+
+Para mantener consistencia estética y robustez en la experiencia de usuario, se implementó una biblioteca de componentes modulares:
+- `LoadingScreen`: Pantalla de carga animada con anillos pulsantes y mensajes de sincronización.
+- `EmptyState`: Contenedor estilizado para vistas sin datos o estados iniciales con botones de acción.
+- `Modal`: Ventana modal accesible con backdrop blur y animaciones fluidas para confirmaciones críticas (p. ej., deshacer movimientos).
+- `StatCard`: Tarjetas de resumen con indicadores de acento por color.
+- `ScoreBadge`: Indicador visual con estilos diferenciados para puntos positivos (`+pts`), neutros y negativos (`-pts`).
+
+---
+
+## 6. Roles Fijos del Sistema
 
 El modelo contempla 4 roles definidos:
 1. **Superadmin**: Control total sobre el sistema, grupos, roles y auditoría.
@@ -100,6 +115,6 @@ El modelo contempla 4 roles definidos:
 
 ---
 
-## 6. Resiliencia y Funcionamiento Offline
+## 7. Resiliencia y Funcionamiento Offline
 
 La capa de infraestructura en `src/services/storage.ts` define la abstracción `StorageService`, permitiendo almacenar en el navegador el estado completo del evento (grupos, puntos, auditoría) para tolerar caídas de conectividad y reconexiones automáticas en etapas posteriores.

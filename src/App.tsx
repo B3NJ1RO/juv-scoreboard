@@ -5,6 +5,7 @@ import {
   HomePage,
   NotFoundPage,
   AdminDashboardPage,
+  AdminHistoryPage,
   AdminSettingsPage,
   ScoreboardDisplayPage,
   CeremonyDisplayPage,
@@ -20,6 +21,7 @@ export const App: React.FC = () => {
         {/* Administrative Routes */}
         <Route path="/admin" element={<AdminLayout />}>
           <Route index element={<AdminDashboardPage />} />
+          <Route path="history" element={<AdminHistoryPage />} />
           <Route path="settings" element={<AdminSettingsPage />} />
         </Route>
 

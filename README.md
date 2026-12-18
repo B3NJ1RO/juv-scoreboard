@@ -60,8 +60,11 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
    ```
    La aplicación estará accesible en:
    - Portal principal: `http://localhost:3000/`
-   - Consola Administrativa: `http://localhost:3000/admin`
-   - Pantalla de Proyección: `http://localhost:3000/display`
+   - Consola Administrativa (Control de Puntos): `http://localhost:3000/admin`
+   - Auditoría e Historial Administrativo: `http://localhost:3000/admin/history`
+   - Configuración de Grupos: `http://localhost:3000/admin/settings`
+   - Pantalla de Proyección (OBS Studio): `http://localhost:3000/display`
+   - Modo Ceremonia de Premiación: `http://localhost:3000/display/ceremony`
 
 3. **Verificación de tipos y linting**:
    ```bash
@@ -84,6 +87,6 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 ## 📊 Estado del Desarrollo
 
 - [x] **Etapa 1**: Estructura modular inicial, configuración de TypeScript estricto, Tailwind CSS, React Router, Framer Motion y separación de entornos `/admin` y `/display`.
-- [ ] **Etapa 2**: Implementación de lógica de grupos, puntuación y persistencia local (offline-first).
-- [ ] **Etapa 3**: Sincronización en tiempo real y gestión de roles.
-- [ ] **Etapa 4**: Modo ceremonia de premiación y optimización de proyección.
+- [x] **Etapa 2**: Interfaz visual inicial, navegación administrativa (`/admin`, `/admin/history`, `/admin/settings`), pantalla de proyección independiente para OBS Studio (`/display`), componentes reutilizables (pantalla de carga, estados vacíos, modal, tarjetas métricas) y datos ficticios de prueba.
+- [ ] **Etapa 3**: Motor de estado persistente (offline-first con LocalStorage) y sincronización entre pestañas.
+- [ ] **Etapa 4**: Autenticación, control de accesos por roles fijos y ceremonia de premiación interactiva.
