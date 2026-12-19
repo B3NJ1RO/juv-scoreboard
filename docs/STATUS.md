@@ -1,7 +1,15 @@
 # Estado del Proyecto - Scoreboard Juvenil
 
 - **Stack**: React 19, TypeScript estricto, Vite 6, Tailwind v4, React Router v7, Framer Motion, Supabase JS v2 y Vitest (alias `@/*`).
-- **Rutas**: `/` (portal), `/login`, `/admin` (control de puntos), `/admin/history`, `/admin/settings`, `/admin/status` (protegidas cuando Supabase está configurado), `/display` y `/display/ceremony` (proyección pública aún con datos ficticios).
+- **Rutas**: `/` (portal), `/login`, `/admin` (control de puntos), `/admin/history`, `/admin/settings`, `/admin/status` (protegidas cuando Supabase está configurado), `/display` (proyección pública conectada a Supabase) y `/display/ceremony` (proyección pública aún con datos ficticios).
+- **Etapa 6 completada — Pantalla de proyección OBS conectada**:
+  - `/display`: pantalla pública 16:9 sin controles administrativos ni barras de navegación, con viewport fijo y sin desplazamiento accidental; ocupa exactamente el espacio de la fuente de OBS.
+  - Tarjetas visuales por grupo con nombre, color personalizado, iniciales, último movimiento (puntos, nota y hora) y animaciones suaves; no muestra totales acumulados ni ranking durante la competencia.
+  - Panel de movimientos recientes con los últimos 5 movimientos activos (excluye revertidos), diferenciando sumas y restas, con indicador de operación global.
+  - Cuadrícula adaptativa para 6–10 grupos (3×2, 4×2 o 5×2) y tipografía escalable para 1920×1080, 1280×720, 1024×576 y 2560×1440.
+  - `useDisplayScoreboard`: descubre la competencia activa, carga grupos y movimientos, se suscribe a Realtime (`groups`, `score_movements`, `competitions`), aplica altas/cambios/bajas/reversiones y reintenta conexión.
+  - Estados de conexión visibles en cabecera: En vivo, Conectando, Reconectando, Sin conexión, Sin datos y Modo demo; cintillo inferior con la última actividad y hora de actualización.
+  - Modo demo local cuando Supabase no está configurado; sin datos reales de competencia muestra estados de espera o error claros.
 - **Etapa 5 completada — Panel administrativo conectado**:
   - `/admin`: carga la competencia activa, grupos y movimientos reales; tarjetas de grupos activos con ±10/±50/±100 y cantidad personalizada; acciones globales con cantidad libre y nota opcional; historial reciente con operador, hora y tipo; confirmación de reversión.
   - `/admin/history`: historial cronológico real filtrable por grupo, con nota opcional, operador, estado revertido y reversión segura.
@@ -16,6 +24,6 @@
   - Migraciones `20261217000001` a `20261218000005`, esquema consolidado `supabase/schema.sql` y seed idempotente.
   - Realtime sobre competencias, grupos, movimientos y resultados.
   - `npm run verify:supabase` verifica Data API, lectura pública del seed, bloqueos anónimos, Realtime y Auth.
-- **Pruebas y calidad**: 66 pruebas Vitest en 8 archivos (dominio, auth/permisos, acceso, acciones administrativas, contrato SQL de permisos/concurrencia y servicio RPC); `typecheck`, `lint`, `test` y `build` deben mantenerse en verde.
-- **Pendiente de despliegue manual**: aplicar en Supabase la migración `20261218000004_api_grants.sql` (si no estaba aplicada) y la nueva `20261218000005_admin_scoring_rpc.sql` antes de usar las operaciones de escritura del panel.
-- **Siguiente etapa prevista**: conectar la pantalla de proyección y la ceremonia de premiación a datos reales.
+- **Pruebas y calidad**: 78 pruebas Vitest en 9 archivos (dominio, proyección/selectores Realtime, auth/permisos, acceso, acciones administrativas, contrato SQL de permisos/concurrencia y servicio RPC); `typecheck`, `lint`, `test` y `build` deben mantenerse en verde.
+- **Validación manual recomendada en OBS**: agregar `http://localhost:3000/display` como fuente Navegador a 1920×1080 (o la resolución de proyección) y confirmar la actualización en vivo al registrar puntos desde `/admin`.
+- **Siguiente etapa prevista**: conectar la ceremonia de premiación (`/display/ceremony`) a datos reales.

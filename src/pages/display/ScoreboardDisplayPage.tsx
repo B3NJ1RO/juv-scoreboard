@@ -1,96 +1,162 @@
-import React, { useState } from 'react';
-import { AnimatePresence } from 'framer-motion';
-import type { Group } from '@/types';
-import { MOCK_GROUPS } from '@/utils';
-import { ObsHeader, LeaderboardRow, DisplayTicker } from '@/components/display';
-import { LoadingScreen, EmptyState } from '@/components/common';
+import React, { useMemo } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import type { CompetitionStatus } from '@/types/database';
+import {
+  DISPLAY_FEED_LIMIT,
+  DISPLAY_MOVEMENT_LIMIT,
+  describeDisplayMovement,
+  getDisplayConnectionMeta,
+  getDisplayGridLayout,
+  getDisplayMovements,
+  getLatestDisplayMovementByGroup,
+  getVisibleDisplayGroups,
+} from '@/domain/display';
+import { useDisplayScoreboard } from '@/hooks';
+import {
+  DisplayGroupCard,
+  DisplayMovementFeed,
+  DisplayTicker,
+  ObsHeader,
+} from '@/components/display';
+import { LoadingScreen } from '@/components/common';
+import { formatTimestamp } from '@/utils';
+
+function getCompetitionSubtitle(status: CompetitionStatus | undefined): string {
+  switch (status) {
+    case 'active':
+      return 'Puntuación en vivo · Etapa de competencia';
+    case 'paused':
+      return 'Competencia en pausa';
+    case 'draft':
+      return 'Preparación de la competencia';
+    case 'finished':
+      return 'Competencia finalizada · Ceremonia próximamente';
+    default:
+      return 'Proyección en vivo';
+  }
+}
 
 export const ScoreboardDisplayPage: React.FC = () => {
-  const [groups, setGroups] = useState<Group[]>(MOCK_GROUPS);
-  const [isLoading, setIsLoading] = useState<boolean>(false);
+  const {
+    competition,
+    groups,
+    movements,
+    connectionState,
+    isLoading,
+    error,
+    lastUpdatedAt,
+  } = useDisplayScoreboard();
 
-  // Calculate ranks handling ties (standard competition ranking: 1, 2, 2, 4...)
-  const sorted = [...groups].sort((a, b) => b.score - a.score);
-  const maxScore = sorted[0]?.score ?? 1;
+  const visibleGroups = useMemo(
+    () => getVisibleDisplayGroups(groups),
+    [groups]
+  );
 
-  // Compute ranks and identify ties
-  const rankedGroups = sorted.map((group, index, array) => {
-    let rank = 1;
-    for (let i = 0; i < index; i++) {
-      if ((array[i]?.score ?? 0) > group.score) {
-        rank = i + 2;
-      }
-    }
+  const displayMovements = useMemo(
+    () => getDisplayMovements(movements, groups, DISPLAY_MOVEMENT_LIMIT),
+    [movements, groups]
+  );
 
-    // Check if another group has identical score
-    const isTied = array.some((other) => other.id !== group.id && other.score === group.score);
+  const latestMovementByGroup = useMemo(
+    () => getLatestDisplayMovementByGroup(displayMovements),
+    [displayMovements]
+  );
 
-    return {
-      group,
-      rank,
-      isTied,
-    };
-  });
+  const feedItems = useMemo(
+    () => displayMovements.slice(0, DISPLAY_FEED_LIMIT),
+    [displayMovements]
+  );
+
+  const layout = useMemo(
+    () => getDisplayGridLayout(visibleGroups.length),
+    [visibleGroups.length]
+  );
+
+  const connectionMeta = getDisplayConnectionMeta(connectionState);
+  const latestMovement = displayMovements[0];
+  const latestMessage = latestMovement
+    ? describeDisplayMovement(latestMovement)
+    : 'Esperando el primer movimiento de puntuación…';
+  const tickerMeta = `${connectionMeta.label} · ${
+    lastUpdatedAt
+      ? `Actualizado ${formatTimestamp(lastUpdatedAt)}`
+      : 'Actualización automática'
+  }`;
 
   return (
-    <div className="w-full flex flex-col justify-between min-h-[calc(100vh-4rem)]">
-      {/* OBS Top Event Header */}
-      <div>
-        <ObsHeader
-          title="Cena de Gala Juvenil"
-          subtitle="Tablero General de Posiciones &bull; En Vivo"
-        />
+    <div className="w-full h-full min-h-0 flex flex-col overflow-hidden">
+      <ObsHeader
+        title={competition?.name ?? 'Cena de Gala Juvenil'}
+        subtitle={getCompetitionSubtitle(competition?.status)}
+        connectionLabel={connectionMeta.label}
+        connectionTone={connectionMeta.tone}
+      />
 
-        {/* Development helpers: Subtle toggle for testing loading & empty states */}
-        <div className="flex justify-end gap-2 mb-4 opacity-40 hover:opacity-100 transition-opacity">
-          <button
-            onClick={() => setIsLoading(!isLoading)}
-            className="text-[10px] bg-slate-900 border border-slate-800 text-slate-400 hover:text-white px-2 py-0.5 rounded cursor-pointer"
-          >
-            {isLoading ? 'Modo Normal' : 'Simular Carga'}
-          </button>
-          <button
-            onClick={() => setGroups(groups.length > 0 ? [] : MOCK_GROUPS)}
-            className="text-[10px] bg-slate-900 border border-slate-800 text-slate-400 hover:text-white px-2 py-0.5 rounded cursor-pointer"
-          >
-            {groups.length > 0 ? 'Simular Vacío' : 'Restaurar Datos'}
-          </button>
-        </div>
-      </div>
-
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col justify-center">
-        {isLoading ? (
-          <LoadingScreen
-            message="Actualizando Marcador de Proyección..."
-            submessage="Calculando posiciones y empates para transmisión en vivo"
-          />
-        ) : groups.length === 0 ? (
-          <EmptyState
-            title="Tablero de Proyección en Espera"
-            description="El evento aún no ha iniciado o no se han cargado grupos para proyectar. La transmisión se actualizará en cuanto se activen los grupos."
-          />
+      <div className="flex-1 min-h-0 min-w-0 py-[clamp(0.55rem,1.1vh,1rem)] overflow-hidden">
+        {isLoading && visibleGroups.length === 0 ? (
+          <div className="h-full min-h-0 flex items-center justify-center">
+            <LoadingScreen
+              message="Conectando proyección…"
+              submessage="Sincronizando grupos y movimientos en tiempo real"
+            />
+          </div>
+        ) : error && !competition ? (
+          <div className="h-full min-h-0 flex items-center justify-center">
+            <div className="max-w-xl rounded-3xl border border-rose-800/70 bg-rose-950/30 px-8 py-7 text-center space-y-2">
+              <p className="text-[clamp(1rem,1.5vw,1.35rem)] font-black text-rose-200">
+                Sin conexión con la competencia
+              </p>
+              <p className="text-[clamp(0.65rem,0.85vw,0.85rem)] text-rose-200/80">
+                {error}
+              </p>
+              <p className="text-[clamp(0.55rem,0.72vw,0.72rem)] text-slate-400">
+                La proyección reintentará conectarse automáticamente.
+              </p>
+            </div>
+          </div>
+        ) : visibleGroups.length === 0 ? (
+          <div className="h-full min-h-0 flex items-center justify-center">
+            <div className="max-w-xl rounded-3xl border border-slate-800 bg-slate-900/50 px-8 py-7 text-center space-y-2">
+              <div className="mx-auto w-14 h-14 rounded-2xl border border-indigo-800/60 bg-indigo-950/50 flex items-center justify-center text-2xl">
+                🎯
+              </div>
+              <p className="text-[clamp(1rem,1.5vw,1.35rem)] font-black text-white">
+                Proyección en espera
+              </p>
+              <p className="text-[clamp(0.65rem,0.85vw,0.85rem)] text-slate-400">
+                {competition
+                  ? 'No hay grupos activos para mostrar en este momento.'
+                  : 'No hay una competencia activa para proyectar.'}
+              </p>
+            </div>
+          </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4 my-auto">
-            <AnimatePresence mode="popLayout">
-              {rankedGroups.map(({ group, rank, isTied }) => (
-                <LeaderboardRow
-                  key={group.id}
-                  group={group}
-                  rank={rank}
-                  isTied={isTied}
-                  maxScore={maxScore}
-                />
-              ))}
-            </AnimatePresence>
+          <div className="h-full min-h-0 min-w-0 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_clamp(13.5rem,22vw,24rem)] gap-[clamp(0.65rem,1.3vw,1.35rem)]">
+            <motion.section
+              layout
+              className="min-h-0 min-w-0 grid gap-[clamp(0.6rem,1.1vw,1.2rem)]"
+              style={{
+                gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
+              }}
+            >
+              <AnimatePresence mode="popLayout">
+                {visibleGroups.map((group) => (
+                  <DisplayGroupCard
+                    key={group.id}
+                    group={group}
+                    latestMovement={latestMovementByGroup.get(group.id)}
+                  />
+                ))}
+              </AnimatePresence>
+            </motion.section>
+
+            <DisplayMovementFeed items={feedItems} />
           </div>
         )}
       </div>
 
-      {/* OBS Bottom Activity Ticker */}
-      <DisplayTicker
-        message="⚡ ¡Fénix Radiante lidera con 850 pts! Titanes Azules y Leones Dorados empatan en 2° puesto con 720 pts."
-      />
+      <DisplayTicker message={latestMessage} meta={tickerMeta} />
     </div>
   );
 };

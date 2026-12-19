@@ -7,7 +7,7 @@ export const HomePage: React.FC = () => {
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-center items-center p-6">
       <div className="max-w-3xl w-full text-center space-y-6">
         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-950/60 border border-indigo-800 text-indigo-400 text-xs font-semibold uppercase tracking-wider">
-          Etapa 5 &bull; Panel Administrativo Conectado a Supabase
+          Etapa 6 &bull; Proyección OBS Conectada en Tiempo Real
         </div>
 
         <h1 className="text-4xl sm:text-6xl font-black tracking-tight bg-gradient-to-r from-white via-indigo-200 to-indigo-400 bg-clip-text text-transparent">
@@ -45,7 +45,7 @@ export const HomePage: React.FC = () => {
               </div>
               <h2 className="text-xl font-bold text-white">Pantalla de Proyección</h2>
               <p className="text-sm text-slate-400">
-                Vista de alta legibilidad para proyectores y pantallas principales. Animaciones fluidas, posiciones compartidas en caso de empate y modo ceremonia de premiación.
+                Tarjetas de grupos con nombres y colores personalizados, movimientos recientes y actualización automática mediante Supabase Realtime. Diseñada para OBS Studio en formato 16:9.
               </p>
             </div>
             <div className="pt-6">

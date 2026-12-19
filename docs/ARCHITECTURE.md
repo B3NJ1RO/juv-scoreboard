@@ -95,11 +95,11 @@ La aplicación aísla sus dos contextos mediante layouts dedicados completamente
     - `/admin/settings` (`AdminSettingsPage`): creación, edición de nombre/color, activación/desactivación y eliminación de grupos con validación 6–10 e integridad de historial.
   - Estado y acciones centralizados en `useAdminScoreboard`, que combina carga inicial, Realtime, recarga tras mutaciones, bloqueo de envíos duplicados y fallback local en modo demo.
 - **Rutas de Proyección (`/display`)**:
-  - `DisplayLayout`: Lienzo inmersivo oscuro de alto contraste (`slate-950`) con iluminación ambiental sutil, sin barras ni menús administrativos.
+  - `DisplayLayout`: Lienzo inmersivo oscuro fijo al viewport (`fixed inset-0`) con `overflow-hidden` y sin barras, menús ni controles administrativos; evita desplazamientos accidentales en OBS.
   - Subsecciones de proyección:
-    - `/display` (`ScoreboardDisplayPage`): Tablero general de posiciones con diseño adaptativo de 1 a 2 columnas para 16:9, medidores proporcionales de puntaje, transiciones fluidas con Framer Motion y soporte completo de empates (posiciones compartidas: 1°, 2°, 2°, 4°...).
-    - `/display/ceremony` (`CeremonyDisplayPage`): Podio festivo de 3 niveles (Oro, Plata, Bronce) para la gran final.
-    - Componentes de soporte para OBS: `ObsHeader` (título del evento, reloj en vivo sincronizado) y `DisplayTicker` (cintillo inferior con último movimiento).
+    - `/display` (`ScoreboardDisplayPage`): Proyección pública conectada a Supabase Realtime mediante `useDisplayScoreboard` (competencia activa, grupos y movimientos). Muestra tarjetas por grupo con nombre y color personalizados, iniciales y último movimiento (sin totales acumulados ni ranking), panel con los últimos 5 movimientos activos y cintillo inferior con la última actividad. La cuadrícula es adaptativa para 6–10 grupos (3×2, 4×2 o 5×2) con tipografía escalable y animaciones de Framer Motion; sin Supabase configurado usa un modo demo local.
+    - `/display/ceremony` (`CeremonyDisplayPage`): Podio festivo de 3 niveles (Oro, Plata, Bronce) para la gran final (aún con datos ficticios, fuera del alcance de la Etapa 6).
+    - Componentes de soporte para OBS: `ObsHeader` (título del evento, reloj y estado real de conexión), `DisplayGroupCard` (tarjeta de grupo), `DisplayMovementFeed` (historial reciente en vivo) y `DisplayTicker` (cintillo inferior con último movimiento).
 
 ---
 
