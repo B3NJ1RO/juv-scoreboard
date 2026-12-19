@@ -41,6 +41,7 @@ const makeMovement = (
   undone_at: null,
   undone_by: null,
   related_movement_id: null,
+  score_epoch: 0,
   created_at: '2026-12-18T20:00:00Z',
   ...overrides,
 });

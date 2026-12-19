@@ -6,6 +6,10 @@ export type { UserRole };
 
 export type CompetitionStatus = 'draft' | 'active' | 'paused' | 'finished';
 
+export type DisplayScene = 'scoreboard' | 'ceremony';
+export type DisplayTimerStatus = 'stopped' | 'running' | 'paused';
+export type DisplayTimerAction = 'start' | 'pause' | 'resume' | 'stop' | 'add_30';
+
 export type ProfileRow = {
   id: string;
   email: string;
@@ -23,6 +27,7 @@ export type CompetitionRow = {
   status: CompetitionStatus;
   min_groups: number;
   max_groups: number;
+  score_epoch: number;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -52,6 +57,7 @@ export type ScoreMovementRow = {
   undone_at: string | null;
   undone_by: string | null;
   related_movement_id: string | null;
+  score_epoch: number;
   created_at: string;
 };
 
@@ -78,6 +84,45 @@ export type CompetitionResultRow = {
   tied_with_group_ids: string[];
   published_at: string;
   created_at: string;
+};
+
+export type CompetitionScoreResetRow = {
+  id: string;
+  competition_id: string;
+  epoch_number: number;
+  reset_by: string | null;
+  reset_at: string;
+  previous_score_sum: number;
+};
+
+export type CompetitionDisplayStateRow = {
+  competition_id: string;
+  scene: DisplayScene;
+  ceremony_publication_id: string | null;
+  timer_status: DisplayTimerStatus;
+  timer_duration_seconds: number;
+  timer_remaining_seconds: number;
+  timer_ends_at: string | null;
+  timer_show_minutes: boolean;
+  timer_sequence: number;
+  timer_last_action: DisplayTimerAction | null;
+  updated_by: string | null;
+  updated_at: string;
+};
+
+export type DisplayControlStateRow = {
+  competition_id: string;
+  scene: DisplayScene;
+  ceremony_publication_id: string | null;
+  timer_status: DisplayTimerStatus;
+  timer_duration_seconds: number;
+  timer_remaining_seconds: number;
+  timer_ends_at: string | null;
+  timer_show_minutes: boolean;
+  timer_sequence: number;
+  timer_last_action: DisplayTimerAction | null;
+  updated_at: string;
+  server_now: string;
 };
 
 export type Database = {
@@ -113,6 +158,7 @@ export type Database = {
           status?: CompetitionStatus;
           min_groups?: number;
           max_groups?: number;
+          score_epoch?: number;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -124,6 +170,7 @@ export type Database = {
           status?: CompetitionStatus;
           min_groups?: number;
           max_groups?: number;
+          score_epoch?: number;
           created_by?: string | null;
           updated_at?: string;
         };
@@ -168,6 +215,7 @@ export type Database = {
           undone_at?: string | null;
           undone_by?: string | null;
           related_movement_id?: string | null;
+          score_epoch?: number;
           created_at?: string;
         };
         Update: {
@@ -182,6 +230,7 @@ export type Database = {
           undone_at?: string | null;
           undone_by?: string | null;
           related_movement_id?: string | null;
+          score_epoch?: number;
         };
         Relationships: [];
       };
@@ -234,6 +283,50 @@ export type Database = {
           is_tied?: boolean;
           tied_with_group_ids?: string[];
           published_at?: string;
+        };
+        Relationships: [];
+      };
+      competition_score_resets: {
+        Row: CompetitionScoreResetRow;
+        Insert: {
+          id?: string;
+          competition_id: string;
+          epoch_number: number;
+          reset_by?: string | null;
+          reset_at?: string;
+          previous_score_sum?: number;
+        };
+        Update: never;
+        Relationships: [];
+      };
+      competition_display_state: {
+        Row: CompetitionDisplayStateRow;
+        Insert: {
+          competition_id: string;
+          scene?: DisplayScene;
+          ceremony_publication_id?: string | null;
+          timer_status?: DisplayTimerStatus;
+          timer_duration_seconds?: number;
+          timer_remaining_seconds?: number;
+          timer_ends_at?: string | null;
+          timer_show_minutes?: boolean;
+          timer_sequence?: number;
+          timer_last_action?: DisplayTimerAction | null;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          scene?: DisplayScene;
+          ceremony_publication_id?: string | null;
+          timer_status?: DisplayTimerStatus;
+          timer_duration_seconds?: number;
+          timer_remaining_seconds?: number;
+          timer_ends_at?: string | null;
+          timer_show_minutes?: boolean;
+          timer_sequence?: number;
+          timer_last_action?: DisplayTimerAction | null;
+          updated_by?: string | null;
+          updated_at?: string;
         };
         Relationships: [];
       };
@@ -310,6 +403,48 @@ export type Database = {
           p_group_id: string;
         };
         Returns: boolean;
+      };
+      admin_reset_scores: {
+        Args: {
+          p_competition_id: string;
+        };
+        Returns: CompetitionScoreResetRow;
+      };
+      admin_reorder_groups: {
+        Args: {
+          p_competition_id: string;
+          p_group_ids: string[];
+        };
+        Returns: GroupRow[];
+      };
+      admin_delete_competition_result_publication: {
+        Args: {
+          p_publication_id: string;
+        };
+        Returns: boolean;
+      };
+      admin_set_display_scene: {
+        Args: {
+          p_competition_id: string;
+          p_scene: DisplayScene;
+          p_publication_id?: string | null;
+        };
+        Returns: CompetitionDisplayStateRow;
+      };
+      admin_timer_action: {
+        Args: {
+          p_competition_id: string;
+          p_action: DisplayTimerAction;
+          p_minutes?: number | null;
+          p_seconds?: number | null;
+        };
+        Returns: CompetitionDisplayStateRow;
+      };
+      get_display_control_state: {
+        Args: {
+          p_competition_id: string;
+        };
+        Returns: DisplayControlStateRow[];
       };
     };
     Enums: {

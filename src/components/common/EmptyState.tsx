@@ -20,16 +20,11 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 }) => {
   return (
     <div
-      className={`rounded-2xl border-2 border-dashed border-slate-800 bg-slate-900/40 p-10 text-center flex flex-col items-center justify-center max-w-lg mx-auto ${className}`}
+      className={`mx-auto flex max-w-lg flex-col items-center justify-center rounded-2xl border-2 border-dashed border-line bg-surface/50 p-6 sm:p-10 text-center ${className}`}
     >
-      <div className="w-16 h-16 rounded-2xl bg-indigo-950/60 border border-indigo-800/60 flex items-center justify-center text-indigo-400 text-3xl mb-4 shadow-inner">
+      <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-azulgris/40 bg-azulgris/15 text-2xl text-azulgris">
         {icon || (
-          <svg
-            className="w-8 h-8 text-indigo-400"
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-          >
+          <svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -40,8 +35,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         )}
       </div>
 
-      <h4 className="text-lg font-bold text-white mb-1.5">{title}</h4>
-      <p className="text-sm text-slate-400 max-w-sm mb-6 leading-relaxed">
+      <h4 className="mb-1.5 text-lg font-bold text-ink">{title}</h4>
+      <p className="mb-6 max-w-sm text-sm leading-relaxed text-muted">
         {description}
       </p>
 

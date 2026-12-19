@@ -1,8 +1,13 @@
 import { getSupabaseClient, isSupabaseConfigured } from './client';
 import type {
+  CompetitionDisplayStateRow,
   CompetitionResultPublicationRow,
   CompetitionResultRow,
   CompetitionRow,
+  CompetitionScoreResetRow,
+  DisplayControlStateRow,
+  DisplayScene,
+  DisplayTimerAction,
   GroupRow,
   ProfileRow,
   ScoreMovementRow,
@@ -54,6 +59,26 @@ export class CompetitionDataService {
       .eq('competition_id', competitionId)
       .order('created_at', { ascending: false })
       .limit(limit);
+
+    if (error) throw toError(error);
+    return (data ?? []) as ScoreMovementRow[];
+  }
+
+  /**
+   * Carga todos los movimientos de la competencia (sin tope fijo) para que las
+   * franjas de /display incluyan cada movimiento no revertido de la ronda.
+   */
+  async getAllScoreMovements(
+    competitionId: string
+  ): Promise<ScoreMovementRow[]> {
+    if (!isSupabaseConfigured()) return [];
+    const client = getSupabaseClient();
+
+    const { data, error } = await client
+      .from('score_movements')
+      .select('*')
+      .eq('competition_id', competitionId)
+      .order('created_at', { ascending: true });
 
     if (error) throw toError(error);
     return (data ?? []) as ScoreMovementRow[];
@@ -313,6 +338,149 @@ export class CompetitionDataService {
 
     return {
       data: (data as CompetitionResultPublicationRow | null) ?? null,
+      error: null,
+    };
+  }
+
+  async deleteCompetitionResultPublication(payload: {
+    publicationId: string;
+  }): Promise<{ success: boolean; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { success: false, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc(
+      'admin_delete_competition_result_publication',
+      { p_publication_id: payload.publicationId }
+    );
+
+    if (error) {
+      return { success: false, error: toError(error) };
+    }
+
+    return { success: data === true, error: null };
+  }
+
+  async resetScores(payload: {
+    competitionId: string;
+  }): Promise<{ data: CompetitionScoreResetRow | null; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_reset_scores', {
+      p_competition_id: payload.competitionId,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return {
+      data: (data as CompetitionScoreResetRow | null) ?? null,
+      error: null,
+    };
+  }
+
+  async reorderGroups(payload: {
+    competitionId: string;
+    groupIds: string[];
+  }): Promise<{ data: GroupRow[]; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: [], error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_reorder_groups', {
+      p_competition_id: payload.competitionId,
+      p_group_ids: payload.groupIds,
+    });
+
+    if (error) {
+      return { data: [], error: toError(error) };
+    }
+
+    return { data: (data ?? []) as GroupRow[], error: null };
+  }
+
+  async getDisplayControlState(
+    competitionId: string
+  ): Promise<{ data: DisplayControlStateRow | null; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('get_display_control_state', {
+      p_competition_id: competitionId,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    const rows = (data ?? []) as DisplayControlStateRow[];
+    return { data: rows[0] ?? null, error: null };
+  }
+
+  async setDisplayScene(payload: {
+    competitionId: string;
+    scene: DisplayScene;
+    publicationId?: string | null;
+  }): Promise<{
+    data: CompetitionDisplayStateRow | null;
+    error: Error | null;
+  }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_set_display_scene', {
+      p_competition_id: payload.competitionId,
+      p_scene: payload.scene,
+      p_publication_id: payload.publicationId ?? null,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return {
+      data: (data as CompetitionDisplayStateRow | null) ?? null,
+      error: null,
+    };
+  }
+
+  async timerAction(payload: {
+    competitionId: string;
+    action: DisplayTimerAction;
+    minutes?: number | null;
+    seconds?: number | null;
+  }): Promise<{
+    data: CompetitionDisplayStateRow | null;
+    error: Error | null;
+  }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_timer_action', {
+      p_competition_id: payload.competitionId,
+      p_action: payload.action,
+      p_minutes: payload.minutes ?? null,
+      p_seconds: payload.seconds ?? null,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return {
+      data: (data as CompetitionDisplayStateRow | null) ?? null,
       error: null,
     };
   }

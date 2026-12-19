@@ -1,214 +1,325 @@
-import React, { useState } from 'react';
-import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion } from 'framer-motion';
 import type { UserRole } from '@/types';
 import { USER_ROLES } from '@/utils';
 import { Badge } from '@/components/common/Badge';
 import { useAuth } from '@/hooks';
 
+interface NavItem {
+  to: string;
+  label: string;
+  icon: string;
+  end?: boolean;
+  roles?: UserRole[];
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { to: '/admin', label: 'Control de Puntos', icon: '⚡', end: true },
+  {
+    to: '/admin/control',
+    label: 'Control Móvil',
+    icon: '📱',
+    roles: ['Admin', 'Superadmin'],
+  },
+  { to: '/admin/history', label: 'Historial & Auditoría', icon: '📜' },
+  { to: '/admin/settings', label: 'Configuración de Grupos', icon: '⚙️' },
+  { to: '/admin/ceremony', label: 'Resultados & Ceremonia', icon: '🏆' },
+  {
+    to: '/admin/users',
+    label: 'Usuarios y Roles',
+    icon: '👥',
+    roles: ['Superadmin'],
+  },
+  { to: '/admin/access', label: 'QR y Acceso Público', icon: '🔗' },
+  { to: '/admin/status', label: 'Sistema', icon: '🛰️' },
+];
+
 export const AdminLayout: React.FC = () => {
   const { role, user, isConfigured, setSimulatedRole, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
 
-  const navLinks = [
-    { to: '/admin', label: 'Control de Puntos', end: true, icon: '⚡' },
-    { to: '/admin/history', label: 'Historial & Auditoría', end: false, icon: '📜' },
-    { to: '/admin/settings', label: 'Configuración de Grupos', end: false, icon: '⚙️' },
-    { to: '/admin/ceremony', label: 'Resultados & Ceremonia', end: false, icon: '🏆' },
-    { to: '/admin/status', label: 'Sistema', end: false, icon: '🛰️' },
-  ];
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [mobileMenuOpen]);
+
+  const navLinks = NAV_ITEMS.filter(
+    (item) => !item.roles || item.roles.includes(role)
+  );
+
+  const email = user?.email || (isConfigured ? 'Sin correo' : 'operador@demo.local');
+
+  const handleSignOut = async () => {
+    await signOut();
+    navigate('/login');
+  };
+
+  const renderNav = () => (
+    <nav aria-label="Navegación administrativa" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+      {navLinks.map((link) => (
+        <NavLink
+          key={link.to}
+          to={link.to}
+          end={link.end}
+          onClick={() => setMobileMenuOpen(false)}
+          className={({ isActive }) =>
+            `flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-colors ${
+              isActive
+                ? 'bg-arena text-bg shadow-sm'
+                : 'text-muted hover:bg-surface-2 hover:text-ink'
+            }`
+          }
+        >
+          <span aria-hidden="true" className="text-base">
+            {link.icon}
+          </span>
+          <span className="min-w-0 truncate">{link.label}</span>
+        </NavLink>
+      ))}
+
+      <div className="pt-3">
+        <Link
+          to="/display"
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs font-semibold text-azulgris hover:border-arena/50 hover:text-arena"
+          title="Abre la pantalla de proyección para OBS en una nueva ventana"
+        >
+          <span aria-hidden="true">📺</span>
+          <span>Abrir proyección ↗</span>
+        </Link>
+      </div>
+    </nav>
+  );
+
+  const renderSidebarFooter = () => (
+    <div className="shrink-0 space-y-3 border-t border-line px-4 py-4 text-xs text-muted">
+      {!isConfigured ? (
+        <div>
+          <label htmlFor="demo-role-select" className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
+            Rol simulado (demo)
+          </label>
+          <select
+            id="demo-role-select"
+            value={role}
+            onChange={(event) =>
+              setSimulatedRole(event.target.value as UserRole)
+            }
+            className="min-h-11 w-full rounded-xl border border-line bg-bg px-3 text-xs font-semibold text-ink focus:outline-none focus:ring-2 focus:ring-arena/60"
+            title="Simular visualización por rol (modo demo)"
+          >
+            {USER_ROLES.map((roleName) => (
+              <option key={roleName} value={roleName}>
+                {roleName}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-salvia shadow-[0_0_6px_rgba(148,149,135,0.8)]" />
+          <span>Supabase conectado</span>
+        </div>
+      )}
+      <p className="text-[11px] leading-relaxed text-muted/80">
+        Scoreboard Juvenil · Etapa 7.5
+        <br />
+        Control de proyección, contador y cuentas.
+      </p>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      {/* Top Header */}
-      <header className="border-b border-slate-800 bg-slate-900/90 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          {/* Logo & System Name */}
-          <div className="flex items-center gap-3">
-            <Link
-              to="/"
-              className="text-lg sm:text-xl font-black tracking-tight text-white flex items-center gap-2.5 group"
-            >
-              <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 p-0.5 shadow-md">
-                <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center text-sm">
-                  ⚡
-                </div>
-              </div>
-              <span>
-                Scoreboard <span className="text-indigo-400 group-hover:text-indigo-300 transition-colors">Admin</span>
-              </span>
-            </Link>
+    <div className="flex min-h-dvh w-full overflow-x-hidden bg-bg text-ink">
+      {/* Sidebar fija en escritorio */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-72 flex-col border-r border-line bg-surface lg:flex">
+        <div className="flex h-16 shrink-0 items-center gap-3 border-b border-line px-5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-arena text-lg font-black text-bg shadow-md">
+            🏆
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-black tracking-tight text-ink">
+              Scoreboard Admin
+            </p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-arena">
+              Juvenil
+            </p>
+          </div>
+        </div>
+        {renderNav()}
+        {renderSidebarFooter()}
+      </aside>
 
-            {isConfigured ? (
-              /* Modo conectado: rol real proveniente de Supabase Auth / profiles */
-              <div className="hidden sm:flex items-center gap-2 ml-2">
-                <Badge variant="info">{role}</Badge>
-                {user?.email && (
-                  <span className="text-xs text-slate-400 max-w-[180px] truncate" title={user.email}>
-                    {user.email}
-                  </span>
-                )}
+      {/* Drawer móvil */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setMobileMenuOpen(false)}
+              className="fixed inset-0 bg-bg/80 backdrop-blur-sm"
+            />
+            <motion.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Menú administrativo"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+              className="fixed inset-y-0 left-0 z-10 flex w-[min(20rem,86vw)] max-w-full flex-col border-r border-line bg-surface shadow-2xl"
+            >
+              <div className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-arena text-lg font-black text-bg">
+                    🏆
+                  </div>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-black text-ink">
+                      Scoreboard Admin
+                    </p>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-arena">
+                      Juvenil
+                    </p>
+                  </div>
+                </div>
                 <button
-                  onClick={() => void signOut()}
-                  className="text-xs px-2 py-1 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white border border-slate-700 transition-colors cursor-pointer"
-                  title="Cerrar sesión"
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line text-muted hover:bg-surface-2 hover:text-ink"
+                  aria-label="Cerrar menú"
                 >
-                  Salir
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
                 </button>
               </div>
-            ) : (
-              /* Modo demo (sin Supabase configurado): selector visual de rol */
-              <div className="hidden sm:flex items-center gap-1.5 ml-2">
-                <span className="text-xs text-slate-400">Rol:</span>
-                <select
-                  value={role}
-                  onChange={(e) => setSimulatedRole(e.target.value as UserRole)}
-                  className="bg-slate-800 text-indigo-300 border border-slate-700 rounded-lg px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-                  title="Simular visualización por rol (modo demo)"
+              {renderNav()}
+              {renderSidebarFooter()}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Columna de contenido */}
+      <div className="flex min-h-dvh min-w-0 flex-1 flex-col lg:pl-72">
+        <header className="sticky top-0 z-30 border-b border-line bg-surface/95 backdrop-blur-md">
+          <div className="flex min-h-16 items-center justify-between gap-2 px-3 sm:gap-4 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line text-muted hover:bg-surface-2 hover:text-ink lg:hidden"
+                aria-label="Abrir menú de navegación"
+              >
+                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
+              </button>
+
+              <Link
+                to="/admin"
+                className="flex min-w-0 items-center gap-2.5 rounded-xl py-1 text-ink"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-arena/40 bg-arena/15 text-base">
+                  🏆
+                </span>
+                <span className="min-w-0 truncate text-sm font-black tracking-tight text-ink sm:text-base">
+                  Scoreboard Admin
+                </span>
+              </Link>
+            </div>
+
+            {/* Escritorio: correo, rol y salir */}
+            <div className="hidden min-w-0 items-center gap-2 md:flex">
+              <span
+                className="max-w-[16rem] truncate text-xs text-muted"
+                title={email}
+              >
+                {email}
+              </span>
+              <Badge variant="info">{role}</Badge>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface-2 px-3 text-xs font-semibold text-ink transition-colors hover:bg-line"
+                title="Cerrar sesión"
+              >
+                Salir
+              </button>
+            </div>
+          </div>
+
+          {/* Móvil: correo, rol y salir en segunda línea compacta */}
+          <div className="flex items-center justify-between gap-2 border-t border-line/70 px-3 py-2 md:hidden">
+            <span className="min-w-0 flex-1 truncate text-[11px] text-muted" title={email}>
+              {email}
+            </span>
+            <div className="flex shrink-0 items-center gap-2">
+              <Badge variant="info">{role}</Badge>
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-surface-2 px-3 text-xs font-semibold text-ink hover:bg-line"
+                title="Cerrar sesión"
+              >
+                Salir
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="min-w-0 flex-1 px-3 py-5 sm:px-6 sm:py-7">
+          <div className="mx-auto w-full min-w-0 max-w-[1440px]">
+            {!isConfigured && (
+              <div className="mb-5 flex flex-col gap-2 rounded-xl border border-arena/45 bg-arena/10 p-3 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+                <span>
+                  <strong className="text-ink">Modo demo:</strong> Supabase no está
+                  configurado; los datos se guardan solo en este navegador.
+                </span>
+                <Link
+                  to="/login"
+                  className="shrink-0 font-semibold text-arena hover:text-ink"
                 >
-                  {USER_ROLES.map((r) => (
-                    <option key={r} value={r} className="bg-slate-900 text-white">
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                  Ver cómo conectar Supabase →
+                </Link>
               </div>
             )}
+            <Outlet />
           </div>
+        </main>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1.5">
-            {navLinks.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                className={({ isActive }) =>
-                  `px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                    isActive
-                      ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/30'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800/80'
-                  }`
-                }
-              >
-                <span>{link.icon}</span>
-                <span>{link.label}</span>
-              </NavLink>
-            ))}
-
-            {/* Popout OBS Projector Screen link */}
-            <Link
-              to="/display"
-              target="_blank"
-              rel="noreferrer"
-              className="ml-3 px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800/90 text-indigo-300 hover:bg-indigo-950 hover:text-indigo-200 border border-slate-700 hover:border-indigo-600/50 transition-all flex items-center gap-1.5 shadow-sm"
-              title="Abre la pantalla de proyección para OBS en una nueva ventana"
-            >
-              <span>📺</span>
-              <span>Abrir Proyección OBS ↗</span>
-            </Link>
-          </nav>
-
-          {/* Mobile hamburger button */}
-          <div className="flex md:hidden items-center gap-2">
-            <Link
-              to="/display"
-              target="_blank"
-              rel="noreferrer"
-              className="p-1.5 rounded-lg text-xs bg-slate-800 text-indigo-400 border border-slate-700"
-            >
-              📺 OBS ↗
-            </Link>
-            <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
-              aria-label="Abrir menú de navegación"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                {mobileMenuOpen ? (
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                ) : (
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                )}
-              </svg>
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile dropdown menu */}
-        {mobileMenuOpen && (
-          <div className="md:hidden border-t border-slate-800 px-4 py-3 bg-slate-900/95 space-y-2">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-              <span className="text-xs text-slate-400">
-                {isConfigured ? 'Sesión:' : 'Rol activo (demo):'}
-              </span>
-              <div className="flex items-center gap-2">
-                <Badge variant="info">{isConfigured ? user?.email ?? role : role}</Badge>
-                {isConfigured && (
-                  <button
-                    onClick={() => void signOut()}
-                    className="text-xs px-2 py-0.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700"
-                  >
-                    Salir
-                  </button>
-                )}
-              </div>
-            </div>
-            {navLinks.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  `block px-3 py-2 rounded-lg text-sm font-semibold ${
-                    isActive
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-300 hover:bg-slate-800'
-                  }`
-                }
-              >
-                <span className="mr-2">{link.icon}</span>
-                {link.label}
-              </NavLink>
-            ))}
-          </div>
-        )}
-      </header>
-
-      {/* Main Content Area */}
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {!isConfigured && (
-          <div className="mb-6 p-3 rounded-xl bg-amber-950/50 border border-amber-800/70 text-amber-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <footer className="flex flex-col gap-1 border-t border-line bg-surface/70 px-3 py-3 text-[11px] text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span
+              className={`h-2 w-2 shrink-0 rounded-full ${
+                isConfigured ? 'bg-salvia' : 'bg-arena'
+              }`}
+            />
             <span>
-              <strong>Modo demo:</strong> Supabase no está configurado; se muestran datos ficticios.
+              {isConfigured ? 'Supabase conectado' : 'Modo demo (sin Supabase)'}
             </span>
-            <Link to="/login" className="font-semibold text-amber-100 hover:text-white underline">
-              Ver cómo conectar Supabase →
-            </Link>
+            <span className="text-muted/50">&bull;</span>
+            <span className="truncate">
+              Ruta: <code className="text-muted">{location.pathname}</code>
+            </span>
           </div>
-        )}
-        <Outlet />
-      </main>
-
-      {/* Footer */}
-      <footer className="border-t border-slate-900 bg-slate-950 py-4 px-4 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-        <div className="flex items-center gap-2">
-          <span
-            className={`w-2 h-2 rounded-full ${
-              isConfigured
-                ? 'bg-emerald-500 shadow-[0_0_6px_rgba(16,185,129,0.8)]'
-                : 'bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.8)]'
-            }`}
-          />
-          <span>{isConfigured ? 'Supabase conectado' : 'Modo demo (sin Supabase)'}</span>
-          <span className="text-slate-700">&bull;</span>
-          <span>Ruta actual: <code className="text-slate-400">{location.pathname}</code></span>
-        </div>
-        <div>
-          Scoreboard Juvenil &bull; Etapa 7: Resultados Oficiales y Ceremonia de Premiación
-        </div>
-      </footer>
+          <span>Scoreboard Juvenil · Etapa 7.5</span>
+        </footer>
+      </div>
     </div>
   );
 };

@@ -13,23 +13,23 @@ const CONNECTION_STYLES: Record<
   { container: string; dot: string; pulse: boolean }
 > = {
   live: {
-    container: 'bg-emerald-950/70 border-emerald-700/60 text-emerald-300',
-    dot: 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.95)]',
+    container: 'bg-salvia/15 border-salvia/50 text-salvia',
+    dot: 'bg-salvia shadow-[0_0_10px_rgba(148,149,135,0.95)]',
     pulse: true,
   },
   warning: {
-    container: 'bg-amber-950/70 border-amber-700/60 text-amber-300',
-    dot: 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.9)]',
+    container: 'bg-arena/15 border-arena/50 text-arena',
+    dot: 'bg-arena shadow-[0_0_10px_rgba(193,168,125,0.9)]',
     pulse: true,
   },
   danger: {
-    container: 'bg-rose-950/70 border-rose-700/60 text-rose-300',
-    dot: 'bg-rose-400 shadow-[0_0_10px_rgba(251,113,133,0.9)]',
+    container: 'bg-terracota/15 border-terracota/50 text-terracota',
+    dot: 'bg-terracota shadow-[0_0_10px_rgba(184,102,90,0.9)]',
     pulse: false,
   },
   demo: {
-    container: 'bg-indigo-950/70 border-indigo-700/60 text-indigo-300',
-    dot: 'bg-indigo-400 shadow-[0_0_10px_rgba(129,140,248,0.9)]',
+    container: 'bg-azulgris/15 border-azulgris/50 text-azulgris',
+    dot: 'bg-azulgris shadow-[0_0_10px_rgba(115,144,153,0.9)]',
     pulse: false,
   },
 };
@@ -37,7 +37,7 @@ const CONNECTION_STYLES: Record<
 export const ObsHeader: React.FC<ObsHeaderProps> = ({
   title = 'Cena de Gala Juvenil',
   subtitle = 'Proyección en vivo',
-  connectionLabel = 'En vivo',
+  connectionLabel = 'EN VIVO',
   connectionTone = 'live',
 }) => {
   const [time, setTime] = useState<string>('');
@@ -61,19 +61,19 @@ export const ObsHeader: React.FC<ObsHeaderProps> = ({
   const connectionStyle = CONNECTION_STYLES[connectionTone];
 
   return (
-    <header className="w-full shrink-0 flex items-center justify-between gap-4 pb-[clamp(0.55rem,1vh,1rem)] border-b border-slate-800/80">
+    <header className="w-full shrink-0 flex items-center justify-between gap-3 sm:gap-4 pb-[clamp(0.45rem,0.9vh,0.85rem)] border-b border-line/80">
       <div className="flex items-center gap-3 min-w-0">
-        <div className="shrink-0 w-[clamp(2.4rem,3.3vw,3.75rem)] h-[clamp(2.4rem,3.3vw,3.75rem)] rounded-[clamp(0.7rem,1vw,1.15rem)] bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 p-0.5 shadow-lg shadow-indigo-500/20">
-          <div className="w-full h-full bg-slate-950 rounded-[calc(clamp(0.7rem,1vw,1.15rem)-3px)] flex items-center justify-center text-[clamp(1rem,1.6vw,1.8rem)]">
+        <div className="shrink-0 w-[clamp(2.2rem,3vw,3.5rem)] h-[clamp(2.2rem,3vw,3.5rem)] rounded-[clamp(0.65rem,0.9vw,1.1rem)] bg-arena p-0.5 shadow-lg shadow-arena/20">
+          <div className="w-full h-full bg-bg rounded-[calc(clamp(0.65rem,0.9vw,1.1rem)-3px)] flex items-center justify-center text-[clamp(0.95rem,1.5vw,1.65rem)]">
             🏆
           </div>
         </div>
 
         <div className="min-w-0">
-          <h1 className="truncate text-[clamp(1.15rem,2.1vw,2.35rem)] font-black uppercase tracking-wider bg-gradient-to-r from-white via-indigo-100 to-indigo-300 bg-clip-text text-transparent leading-tight">
+          <h1 className="truncate text-[clamp(1rem,1.9vw,2.15rem)] font-black uppercase tracking-wider text-ink leading-tight">
             {title}
           </h1>
-          <p className="truncate text-[clamp(0.6rem,0.82vw,0.9rem)] font-semibold tracking-wide text-slate-400">
+          <p className="truncate text-[clamp(0.58rem,0.78vw,0.85rem)] font-semibold tracking-wide text-muted">
             {subtitle}
           </p>
         </div>
@@ -83,7 +83,7 @@ export const ObsHeader: React.FC<ObsHeaderProps> = ({
         <div
           role="status"
           aria-live="polite"
-          className={`flex items-center gap-2 px-[clamp(0.65rem,1vw,1rem)] py-[clamp(0.3rem,0.55vh,0.5rem)] rounded-full border text-[clamp(0.58rem,0.78vw,0.82rem)] font-bold ${connectionStyle.container}`}
+          className={`flex items-center gap-2 px-[clamp(0.6rem,0.95vw,0.95rem)] py-[clamp(0.28rem,0.5vh,0.45rem)] rounded-full border text-[clamp(0.56rem,0.75vw,0.8rem)] font-bold uppercase tracking-wider ${connectionStyle.container}`}
         >
           <span className="relative flex w-2 h-2">
             {connectionStyle.pulse && (
@@ -98,7 +98,7 @@ export const ObsHeader: React.FC<ObsHeaderProps> = ({
           <span className="whitespace-nowrap">{connectionLabel}</span>
         </div>
 
-        <div className="flex items-center gap-2 px-[clamp(0.65rem,1vw,1rem)] py-[clamp(0.3rem,0.55vh,0.5rem)] rounded-full bg-slate-900/80 border border-slate-800 text-slate-300 text-[clamp(0.58rem,0.78vw,0.82rem)] font-mono">
+        <div className="flex items-center gap-2 px-[clamp(0.6rem,0.95vw,0.95rem)] py-[clamp(0.28rem,0.5vh,0.45rem)] rounded-full bg-surface/85 border border-line text-muted text-[clamp(0.56rem,0.75vw,0.8rem)] font-mono">
           <span className="tabular-nums whitespace-nowrap">{time}</span>
         </div>
       </div>

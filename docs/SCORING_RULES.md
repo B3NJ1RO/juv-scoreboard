@@ -115,15 +115,43 @@ La nota (`reason`) es opcional en todas las operaciones y se normaliza a `NULL` 
 - El ranking se calcula en PostgreSQL con `RANK() OVER (ORDER BY score DESC)`, por lo que los empates comparten posición (`1-2-2-4` / `1-1-3`) y se guardan `is_tied` y `tied_with_group_ids`.
 - La competencia no cambia de estado al publicar y `admin_record_score`/`admin_record_bulk_score` siguen funcionando; las puntuaciones posteriores solo actualizan `groups.score` y no tocan la instantánea publicada.
 - Los triggers `trg_competition_result_publications_immutable` y `trg_competition_results_immutable` bloquean `UPDATE`/`DELETE`, de modo que las versiones históricas permanecen inmutables.
-- `/display/ceremony` solo muestra posiciones y puntajes cuando existe una publicación oficial; sin publicación presenta una pantalla de espera sin filtrar datos.
+- `/display` muestra la ceremonia embebida solo cuando la escena compartida es `ceremony` y existe publicación oficial; sin publicación presenta el marcador. `/display/ceremony` redirige a `/display`.
+- En `/admin/ceremony`, “Presentar ganadores” activa la ceremonia con la última publicación oficial y un segundo control vuelve al marcador. Solo un `Superadmin` puede eliminar una versión del historial con confirmación; si se borra la publicación proyectada se vuelve al marcador y la numeración admite huecos (`MAX + 1`).
 - `src/domain/ceremony/ceremonySelectors.ts` mantiene la lógica pura de clasificación, podio, secuencia 3° → 2° → 1° y creación de instantáneas de demostración para pruebas.
 
 ---
 
-## 9. Desacoplamiento de la Lógica de Negocio
+## 9. Rondas, Franjas de Proyección y Contador (Etapa 7.5)
+
+### 9.1. Reinicio auditable de puntuaciones
+- `admin_reset_scores` (Superadmin/Admin) incrementa `competitions.score_epoch`, deja todos los grupos en `score = 0`, conserva todos los movimientos y registra la operación en `competition_score_resets` con la suma previa.
+- Cada movimiento guarda la ronda en la que se creó (`score_movements.score_epoch`). Los movimientos de rondas anteriores no se borran, dejan de contar para las franjas de `/display` y no pueden deshacerse (el RPC de reversión y la UI lo bloquean). Las publicaciones existentes no se alteran.
+
+### 9.2. Franjas proporcionales en `/display`
+- `/display` muestra una lista vertical estática de grupos activos ordenados por `display_order` (configurable con Subir/Bajar; nunca se ordena por puntos), sin panel lateral de movimientos ni cintillo inferior.
+- Cada grupo tiene una franja compuesta por todos sus movimientos no revertidos de la `score_epoch` vigente. El ancho de cada segmento es `|puntos| / Σ|puntos|` del grupo (todos suman 100 %): ejemplo `+100`, `+10`, `-50` ocupa `62.5 %`, `6.25 %` y `31.25 %`.
+- Sumas en Salvia y restas en Terracota; un grupo sin movimientos muestra una franja neutra vacía. No se exponen cifras ni deltas numéricos (solo animación). Deshacer un movimiento elimina su segmento al recalcularse.
+- La ceremonia embebida (`CeremonyScene`) reemplaza el marcador dentro de `/display` cuando la escena es `ceremony` y hay publicación oficial.
+
+### 9.3. Contador compartido
+- Configurable en minutos (0–999) y segundos (0–59) con duración total > 0. Si los minutos son 0 se muestra únicamente `SS` (sin `00:`); si hay minutos se muestra `MM:SS`.
+- Superpuesto y grande en `/display`; acciones `iniciar`, `pausar/reanudar`, `detener` y `+30 s` (solo con contador activo o en pausa y tiempo restante > 0), con animación visible al sumar 30 s. Al agotarse muestra “Tiempo agotado”.
+- El estado vive en `competition_display_state`, se sincroniza por Realtime y calcula los segundos restantes con la hora del servidor (`get_display_control_state` → `server_now` + `timer_ends_at`) y el desfase de reloj del dispositivo.
+- `/admin/control` (Admin/Superadmin) expone escena, ceremonia, contador y pausa desde móvil; público/Observer nunca controla.
+
+### 9.4. Usuarios y roles
+- Solo un Superadmin activo crea usuarios (`Helper`, `Admin` o `Superadmin`) con correo y contraseña desde `/admin/users`, cambia roles y activa/desactiva cuentas a través de la Edge Function `admin-manage-users` (validación de JWT y perfil, `service_role` solo en servidor).
+- La base y la función impiden auto-degradación/auto-desactivación y garantizan siempre al menos un Superadmin activo.
+
+---
+
+## 10. Desacoplamiento de la Lógica de Negocio
 
 Toda la lógica de dominio reside en `src/domain/`:
 - `src/domain/scoring/scoringEngine.ts`: Funciones puras de cálculo de puntuaciones, clasificación, creación de movimientos y validación de reversión.
 - `src/domain/ceremony/ceremonySelectors.ts`: Funciones puras de clasificación definitiva, podio, secuencia de revelación con empates e instantáneas inmutables.
+- `src/domain/display/displayBars.ts` y `displayState.ts`: franjas proporcionales por época, orden estático, validación y resolución del contador/escena.
+- `src/domain/users/userValidation.ts`: validación de alta de usuarios y protección de Superadmin.
+- `src/utils/publicAccess.ts`: construcción del enlace público `/display` y detección de `localhost` para el QR.
 - `src/domain/group/groupValidator.ts`: Funciones puras para validación de grupos y rangos permitidos (6-10).
 - **Cero acoplamiento a React o a la UI**: El motor puede ejecutarse en el cliente, en pruebas unitarias con Vitest o en un entorno Node/Edge sin dependencias de componentes gráficos.

@@ -4,6 +4,7 @@
  * Requiere .env.local con VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY.
  * No necesita contraseña de usuario ni service_role.
  */
+import { existsSync } from 'node:fs';
 import { createClient } from '@supabase/supabase-js';
 
 function normalizeSupabaseUrl(rawUrl) {
@@ -135,6 +136,110 @@ async function main() {
       anonPublicationInsertError
         ? `rechazado (${anonPublicationInsertError.code ?? 'sin código'})`
         : 'PELIGRO: permitió INSERT anónimo'
+    );
+  }
+
+  // 4c. Etapa 7.5: ronda de puntuación, estado compartido de proyección y RPC pública
+  const stage75Checks = [];
+
+  const { error: epochReadError } = await supabase
+    .from('competitions')
+    .select('id, score_epoch')
+    .eq('id', competition.id)
+    .maybeSingle();
+  stage75Checks.push([
+    'competitions.score_epoch disponible (Etapa 7.5)',
+    !epochReadError,
+    epochReadError?.message,
+  ]);
+
+  const { error: movementEpochReadError } = await supabase
+    .from('score_movements')
+    .select('id, score_epoch')
+    .eq('competition_id', competition.id)
+    .limit(1);
+  stage75Checks.push([
+    'score_movements.score_epoch disponible (Etapa 7.5)',
+    !movementEpochReadError,
+    movementEpochReadError?.message,
+  ]);
+
+  const { error: displayStateReadError } = await supabase
+    .from('competition_display_state')
+    .select('competition_id, scene, timer_status, timer_sequence')
+    .limit(1);
+  stage75Checks.push([
+    'Anon puede leer competition_display_state (Etapa 7.5)',
+    !displayStateReadError,
+    displayStateReadError?.message,
+  ]);
+
+  if (!displayStateReadError) {
+    const { error: anonDisplayWriteError } = await supabase
+      .from('competition_display_state')
+      .update({ scene: 'ceremony' })
+      .eq('competition_id', competition.id);
+    stage75Checks.push([
+      'RLS/GRANT bloquea escritura anónima en competition_display_state',
+      Boolean(anonDisplayWriteError),
+      anonDisplayWriteError
+        ? `rechazado (${anonDisplayWriteError.code ?? 'sin código'})`
+        : 'PELIGRO: permitió UPDATE anónimo',
+    ]);
+  }
+
+  const { data: controlState, error: controlStateError } = await supabase.rpc(
+    'get_display_control_state',
+    { p_competition_id: competition.id }
+  );
+  stage75Checks.push([
+    'RPC get_display_control_state responde con hora del servidor',
+    !controlStateError &&
+      Array.isArray(controlState) &&
+      controlState.length > 0 &&
+      Boolean(controlState[0]?.server_now),
+    controlStateError?.message,
+  ]);
+
+  const { error: resetsReadError } = await supabase
+    .from('competition_score_resets')
+    .select('id')
+    .limit(1);
+  stage75Checks.push([
+    'RLS/GRANT bloquea lectura anónima de competition_score_resets',
+    Boolean(resetsReadError),
+    resetsReadError ? `rechazado (${resetsReadError.code ?? 'sin código'})` : 'PELIGRO: accesible por anon',
+  ]);
+
+  const { error: timerActionAnonError } = await supabase.rpc(
+    'admin_timer_action',
+    { p_competition_id: competition.id, p_action: 'stop' }
+  );
+  stage75Checks.push([
+    'RPC admin_timer_action bloqueada para anon',
+    Boolean(timerActionAnonError),
+    timerActionAnonError
+      ? `rechazado (${timerActionAnonError.code ?? 'sin código'})`
+      : 'PELIGRO: ejecutada por anon',
+  ]);
+
+  for (const [name, ok, detail] of stage75Checks) {
+    if (ok) {
+      console.log(`[OK]   ${name}${detail ? ` - ${detail}` : ''}`);
+    } else {
+      console.log(
+        `[WARN] ${name} no verificada${detail ? ` - ${detail}` : ''}. Aplica supabase/migrations/20261219000007_display_control_timer_reset.sql.`
+      );
+    }
+  }
+
+  if (!existsSync(new URL('../supabase/functions/admin-manage-users/index.ts', import.meta.url))) {
+    console.log(
+      '[WARN] Falta la Edge Function admin-manage-users en el repositorio.'
+    );
+  } else {
+    console.log(
+      '[WARN] Edge Function admin-manage-users: verifica su despliegue con `supabase functions deploy admin-manage-users` (no comprobable con clave anónima).'
     );
   }
 

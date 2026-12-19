@@ -202,10 +202,10 @@ export const AdminDashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-line">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-indigo-950 text-indigo-300 border border-indigo-800">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-arena/15 text-arena border border-arena/40">
               Panel Administrativo
             </span>
             <Badge variant={isConfigured ? (status === 'SUBSCRIBED' ? 'success' : 'warning') : 'default'}>
@@ -215,12 +215,12 @@ export const AdminDashboardPage: React.FC = () => {
                   : status
                 : 'Modo demo local'}
             </Badge>
-            <span className="text-xs text-slate-400">Rol: {role}</span>
+            <span className="text-xs text-muted">Rol: {role}</span>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1">
+          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-ink mt-1">
             Control de Puntuación
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400">
+          <p className="text-xs sm:text-sm text-muted">
             {competition
               ? `${competition.name} · registro y reversión de movimientos en tiempo real.`
               : 'Selecciona una competencia activa para operar.'}
@@ -238,7 +238,7 @@ export const AdminDashboardPage: React.FC = () => {
       </div>
 
       {!permissions.canRecordPoints && (
-        <div className="p-3.5 rounded-xl bg-amber-950/50 border border-amber-800/70 text-amber-200 text-xs">
+        <div className="p-3.5 rounded-xl bg-arena/10 border border-arena/50/70 text-arena text-xs">
           Tu rol <strong>{role}</strong> no puede registrar puntos. La vista permanece en solo
           lectura y las acciones de escritura están deshabilitadas.
         </div>
@@ -249,8 +249,8 @@ export const AdminDashboardPage: React.FC = () => {
           role={feedback.type === 'error' ? 'alert' : 'status'}
           className={`p-3.5 rounded-xl border text-xs sm:text-sm font-semibold flex items-center justify-between gap-3 ${
             feedback.type === 'error'
-              ? 'bg-rose-950/70 border-rose-800 text-rose-200'
-              : 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
+              ? 'bg-terracota/15 border-terracota/50 text-terracota'
+              : 'bg-salvia/15 border-salvia/50 text-salvia'
           }`}
         >
           <span>{feedback.message}</span>
@@ -272,7 +272,7 @@ export const AdminDashboardPage: React.FC = () => {
         />
       ) : error && !competition ? (
         <div className="space-y-4">
-          <div role="alert" className="p-4 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 text-sm">
+          <div role="alert" className="p-4 rounded-xl bg-terracota/15 border border-terracota/50 text-terracota text-sm">
             {error}
           </div>
           <Button variant="secondary" onClick={() => void refresh()}>
@@ -289,7 +289,7 @@ export const AdminDashboardPage: React.FC = () => {
       ) : (
         <>
           {error && (
-            <div role="alert" className="p-3 rounded-xl bg-amber-950/50 border border-amber-800 text-amber-200 text-xs">
+            <div role="alert" className="p-3 rounded-xl bg-arena/10 border border-arena/50 text-arena text-xs">
               {error}
             </div>
           )}
@@ -300,28 +300,28 @@ export const AdminDashboardPage: React.FC = () => {
               value={`${activeGroups.length}/${groups.length}`}
               subtext="Disponibles para puntuar"
               icon="G"
-              accentColor="#6366f1"
+              accentColor="#739099"
             />
             <StatCard
               title="Movimientos"
               value={movements.length}
               subtext="Historial reciente cargado"
               icon="M"
-              accentColor="#ec4899"
+              accentColor="#b8665a"
             />
             <StatCard
               title="Operador"
               value={role}
               subtext={permissions.canRecordPoints ? 'Puede registrar puntos' : 'Solo lectura'}
               icon="R"
-              accentColor="#3b82f6"
+              accentColor="#739099"
             />
             <StatCard
               title="Sincronización"
               value={isConfigured ? (status === 'SUBSCRIBED' ? 'En vivo' : 'Pendiente') : 'Local'}
               subtext={isConfigured ? 'Supabase Realtime' : 'Datos de demostración'}
               icon="S"
-              accentColor="#22c55e"
+              accentColor="#949587"
             />
           </div>
 
@@ -329,12 +329,12 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="lg:col-span-2 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-lg font-bold text-white">Grupos activos</h3>
-                  <p className="text-xs text-slate-400">
+                  <h3 className="text-lg font-bold text-ink">Grupos activos</h3>
+                  <p className="text-xs text-muted">
                     Acciones rápidas de ±10, ±50, ±100 o cantidad personalizada.
                   </p>
                 </div>
-                <span className="text-xs text-slate-500 font-mono">
+                <span className="text-xs text-muted/80 font-mono">
                   {activeGroups.length} activos
                 </span>
               </div>
@@ -369,15 +369,15 @@ export const AdminDashboardPage: React.FC = () => {
                 onBulkPoints={(delta, reason) => void handleBulkPoints(delta, reason)}
               />
 
-              <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-5 shadow-lg">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="rounded-2xl border border-line bg-surface/80 p-5 shadow-lg">
+                <div className="flex items-center justify-between pb-3 border-b border-line">
                   <div>
-                    <h4 className="text-sm font-bold text-white">Movimientos recientes</h4>
-                    <p className="text-xs text-slate-400">
+                    <h4 className="text-sm font-bold text-ink">Movimientos recientes</h4>
+                    <p className="text-xs text-muted">
                       Operador, hora y reversión segura
                     </p>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-300">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-2 text-ink/90">
                     Últimos {Math.min(movements.length, 6)}
                   </span>
                 </div>
@@ -388,6 +388,7 @@ export const AdminDashboardPage: React.FC = () => {
                   profiles={profiles}
                   canUndo={permissions.canUndoMovements}
                   pendingMovementIds={pendingMovementIds}
+                  scoreEpoch={competition?.score_epoch ?? 0}
                   onUndoClick={openUndoModal}
                   maxItems={6}
                 />
@@ -431,7 +432,7 @@ export const AdminDashboardPage: React.FC = () => {
           <div>
             <label
               htmlFor="custom-score-amount"
-              className="block text-xs font-semibold text-slate-400 mb-1.5"
+              className="block text-xs font-semibold text-muted mb-1.5"
             >
               Cantidad de puntos (puede ser negativa)
             </label>
@@ -444,14 +445,14 @@ export const AdminDashboardPage: React.FC = () => {
               disabled={isCustomPending}
               placeholder="Ej. 25 o -40"
               autoFocus
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50"
+              className="w-full bg-bg border border-line rounded-lg px-3 py-2 text-sm font-mono text-ink placeholder:text-muted/60 focus:outline-none focus:ring-1 focus:ring-arena disabled:opacity-50"
             />
           </div>
 
           <div>
             <label
               htmlFor="custom-score-note"
-              className="block text-xs font-semibold text-slate-400 mb-1.5"
+              className="block text-xs font-semibold text-muted mb-1.5"
             >
               Nota personalizada (opcional)
             </label>
@@ -463,15 +464,15 @@ export const AdminDashboardPage: React.FC = () => {
               maxLength={MAX_MOVEMENT_REASON_LENGTH}
               rows={2}
               placeholder="No es obligatoria"
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 resize-none"
+              className="w-full bg-bg border border-line rounded-lg px-3 py-2 text-xs text-ink placeholder:text-muted/60 focus:outline-none focus:ring-1 focus:ring-arena disabled:opacity-50 resize-none"
             />
-            <p className="text-[11px] text-slate-500 mt-1">
+            <p className="text-[11px] text-muted/80 mt-1">
               {customNote.length}/{MAX_MOVEMENT_REASON_LENGTH} caracteres
             </p>
           </div>
 
           {customError && (
-            <p role="alert" className="text-xs text-rose-300 font-medium">
+            <p role="alert" className="text-xs text-terracota font-medium">
               {customError}
             </p>
           )}
@@ -506,27 +507,27 @@ export const AdminDashboardPage: React.FC = () => {
       >
         {undoTarget && (
           <div className="space-y-3">
-            <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-1.5 text-xs">
+            <div className="p-3 rounded-xl bg-surface-2/60 border border-line space-y-1.5 text-xs">
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Grupo:</span>
-                <span className="font-bold text-white">{undoTarget.groupName}</span>
+                <span className="text-muted">Grupo:</span>
+                <span className="font-bold text-ink">{undoTarget.groupName}</span>
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Puntos del movimiento:</span>
-                <span className="font-mono font-bold text-indigo-300">
+                <span className="text-muted">Puntos del movimiento:</span>
+                <span className="font-mono font-bold text-arena">
                   {formatGroupDelta(undoTarget.entry.points)}
                 </span>
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Nota:</span>
-                <span className="text-slate-300 text-right">
+                <span className="text-muted">Nota:</span>
+                <span className="text-ink/90 text-right">
                   {undoTarget.entry.reason || 'Sin nota'}
                 </span>
               </div>
             </div>
 
             {undoError && (
-              <p role="alert" className="text-xs text-rose-300 font-medium">
+              <p role="alert" className="text-xs text-terracota font-medium">
                 {undoError}
               </p>
             )}

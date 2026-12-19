@@ -82,6 +82,17 @@ En TypeScript (`src/services/supabase/permissions.ts` y `src/services/supabase/a
 - Se comprueba mediante `canAssignRole` que el actor sea `Superadmin`.
 - Se prohíbe que un Superadmin se auto-degrade desde su propia sesión activa.
 
+### 4.3. Gestión de Cuentas Privilegiadas (Etapa 7.5)
+- La ruta `/admin/users` está restringida a `Superadmin` con `ProtectedRoute allowedRoles` y validaciones de permisos en la UI; `/admin/control` está restringida a `Superadmin` y `Admin`. `/admin/access` queda dentro del panel autenticado y solo muestra el enlace público `/display` y su QR, sin datos sensibles ni secretos. Observer y Helper nunca pueden controlar escena, contador ni usuarios.
+- El alta de usuarios, cambio de rol y activación/desactivación se realizan mediante la Edge Function `supabase/functions/admin-manage-users/index.ts`, que:
+  1. Exige método `POST` y token `Authorization: Bearer`.
+  2. Valida el JWT con `auth.getUser(token)`.
+  3. Consulta `profiles` y exige `role = 'Superadmin'` e `is_active = true`.
+  4. Usa `SUPABASE_SERVICE_ROLE_KEY` exclusivamente en el servidor (secreto de Supabase Functions, nunca expuesto como `VITE_*`).
+  5. Valida correo, contraseña ≥8 caracteres y rol `Helper`/`Admin`/`Superadmin`; revierte el alta de Auth si falla la creación del perfil.
+  6. Impide auto-degradación/auto-desactivación y exige que permanezca al menos otro Superadmin activo antes de degradar o desactivar a un Superadmin.
+- En PostgreSQL, los triggers `enforce_profile_role_protection` y `enforce_profile_delete_protection` (migración 007) revalidan que solo `Superadmin` o el servidor (`service_role`) cambien roles y que nunca se elimine, degrade o desactive al último Superadmin activo.
+
 ---
 
 ## 5. Políticas de Row Level Security (RLS)
@@ -111,8 +122,13 @@ RLS está activado en las 6 tablas de la aplicación:
 - **Reversión**: `admin_undo_score_movement` (Superadmin, Admin) bloquea la fila con `FOR UPDATE`, rechaza movimientos ya revertidos y ejecuta una transición condicional `undone = false` para impedir dobles reversiones concurrentes. El trigger descuenta los puntos una sola vez.
 
 ### 5.5. `public.competition_result_publications`
-- **SELECT**: Público de solo lectura (`TO anon, authenticated USING (true)`), necesario para que `/display/ceremony` descubra la publicación vigente y para que el panel administrativo muestre el historial.
+- **SELECT**: Público de solo lectura (`TO anon, authenticated USING (true)`), necesario para que `/display` descubra la publicación vigente de la ceremonia y para que el panel administrativo muestre el historial.
 - **DML directo**: `INSERT`, `UPDATE` y `DELETE` revocados para `anon` y `authenticated`. Las filas solo se crean mediante la RPC `admin_publish_competition_results`; los triggers de inmutabilidad bloquean cualquier `UPDATE`/`DELETE`.
+- **Borrado de versiones (Etapa 7.5)**: solo la RPC `admin_delete_competition_result_publication` (exclusiva `Superadmin`, perfil activo) puede borrar una publicación y sus resultados. La RPC activa un bypass transaccional acotado (`app.allow_publication_delete = on`) que el trigger `prevent_published_results_mutation` acepta únicamente para `DELETE` cuando el llamador es Superadmin; cualquier `DELETE` directo sigue bloqueado. Si la versión borrada estaba proyectada, `competition_display_state` vuelve a `scoreboard`.
+
+### 5.5.1. `public.competition_score_resets` y `public.competition_display_state` (Etapa 7.5)
+- `competition_score_resets`: auditoría inmutable de reinicios de ronda; `SELECT` solo para `authenticated`, sin DML directo; las filas las crea `admin_reset_scores`.
+- `competition_display_state`: escena de proyección y contador compartido; `SELECT` público (`anon`, `authenticated`) y Realtime para que `/display` y `/admin/control` se sincronicen. Sin DML directo: solo las RPC `admin_set_display_scene` y `admin_timer_action` (Superadmin/Admin) escriben, y `get_display_control_state` expone el estado con `server_now` para calcular el offset de reloj.
 
 ### 5.6. `public.competition_results`
 - **SELECT**: Público de solo lectura (`TO anon, authenticated USING (true)`).
@@ -125,6 +141,7 @@ RLS está activado en las 6 tablas de la aplicación:
 - La gestión de grupos bloquea la fila de competencia (`FOR UPDATE`) para serializar creación/edición/eliminación y evitar carreras de límites o nombres duplicados.
 - La puntuación usa bloqueo `FOR KEY SHARE` sobre grupos para impedir borrados concurrentes sin serializar los incrementos atómicos del trigger de score.
 - La publicación de resultados (`admin_publish_competition_results`) exige rol `Superadmin` o `Admin`, bloquea la competencia con `FOR UPDATE`, valida el número esperado de publicaciones para evitar dobles envíos accidentales y bloquea los grupos activos para tomar una instantánea consistente sin detener la competencia ni modificar `groups`/`competitions`.
+- Las RPC de Etapa 7.5 (`admin_reset_scores`, `admin_reorder_groups`, `admin_set_display_scene`, `admin_timer_action`, `admin_delete_competition_result_publication`) revalidan perfil activo y rol con `require_active_operator`: Superadmin/Admin para control y reinicio, solo Superadmin para borrar versiones. `get_display_control_state` es de lectura pública y usa la hora del servidor (`timezone('utc', now())`). Todas usan `SET search_path = public, pg_temp` y `EXECUTE` está revocado para `PUBLIC`/`anon`.
 
 ---
 
@@ -145,7 +162,7 @@ RLS está activado en las 6 tablas de la aplicación:
 ## 7. Privilegios Explícitos de API y Verificación
 
 - **Defensa en profundidad**: además de RLS, `supabase/schema.sql` (sección 11) y la migración `20261218000004_api_grants.sql` revocan privilegios por defecto y otorgan permisos explícitos.
-- **`anon`**: solo `GRANT SELECT` sobre `competitions`, `groups`, `score_movements`, `competition_result_publications` y `competition_results` para permitir la proyección pública `/display` y la ceremonia `/display/ceremony` sin login. Sin acceso a `profiles` ni escritura en ninguna tabla.
+- **`anon`**: solo `GRANT SELECT` sobre `competitions`, `groups`, `score_movements`, `competition_result_publications`, `competition_results` y `competition_display_state`, además de `EXECUTE` sobre `get_display_control_state`, para permitir `/display` y la ceremonia embebida sin login. Sin acceso a `profiles`, `competition_score_resets` ni escritura en ninguna tabla. Las funciones de escritura (`admin_timer_action`, `admin_set_display_scene`, etc.) están revocadas para `anon`.
 - **`authenticated`**: puede leer las tablas de evento, `profiles` y el historial de publicaciones; `groups`, `score_movements`, `competition_result_publications` y `competition_results` solo permiten `SELECT` directo. Las escrituras de puntuación, grupos y publicación de resultados pasan por las RPC de las migraciones `20261218000005_admin_scoring_rpc.sql` y `20261219000006_competition_results_publication.sql`, que revalidan rol, estado del perfil, concurrencia y reglas de dominio en PostgreSQL. `competitions` mantiene sus políticas RLS actuales.
 - **Funciones helper de RLS**: `EXECUTE` revocado para `PUBLIC` y `anon`, concedido solo a `authenticated`.
 - **Funciones de trigger**: `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`; solo PostgreSQL las ejecuta al disparar los triggers, por lo que no son invocables vía API/RPC.

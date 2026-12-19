@@ -13,6 +13,7 @@ export interface HistoryFeedAdminProps {
   canUndo?: boolean;
   pendingMovementIds?: ReadonlySet<string>;
   maxItems?: number;
+  scoreEpoch?: number;
 }
 
 const OPERATION_LABELS: Record<ScoreMovementRow['operation_type'], string> = {
@@ -30,94 +31,108 @@ export const HistoryFeedAdmin: React.FC<HistoryFeedAdminProps> = ({
   canUndo = false,
   pendingMovementIds,
   maxItems = 5,
+  scoreEpoch,
 }) => {
   const groupMap = new Map(groups.map((group) => [group.id, group]));
   const displayedEntries = entries.slice(0, maxItems);
+  const effectiveEpoch =
+    scoreEpoch ?? Math.max(0, ...entries.map((entry) => entry.score_epoch ?? 0));
 
   if (displayedEntries.length === 0) {
     return (
-      <div className="py-8 text-center text-xs text-slate-500">
+      <div className="py-8 text-center text-xs text-muted">
         No hay movimientos registrados recientemente.
       </div>
     );
   }
 
   return (
-    <div className="divide-y divide-slate-800/80">
+    <div className="divide-y divide-line/80">
       {displayedEntries.map((entry) => {
         const group = groupMap.get(entry.group_id);
         const groupName = group ? group.name : 'Grupo no encontrado';
-        const groupColor = group ? group.color : '#6366f1';
+        const groupColor = group ? group.color : '#739099';
         const isPending = pendingMovementIds?.has(entry.id) ?? false;
         const operatorName = resolveOperatorName(entry.created_by, profiles);
         const undoneByName = resolveOperatorName(entry.undone_by, profiles);
+        const previousEpoch = (entry.score_epoch ?? 0) !== effectiveEpoch;
 
         return (
           <div
             key={entry.id}
-            className={`py-3 flex items-start justify-between gap-3 text-xs transition-colors ${
+            className={`flex items-start justify-between gap-3 py-3 text-xs transition-colors ${
               entry.undone ? 'opacity-50' : ''
             }`}
           >
-            <div className="flex items-start gap-2.5 min-w-0">
+            <div className="flex min-w-0 items-start gap-2.5">
               <span
-                className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm mt-1"
+                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full shadow-sm"
                 style={{ backgroundColor: groupColor }}
               />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
-                    className={`font-bold text-slate-200 truncate ${
+                    className={`truncate font-bold text-ink ${
                       entry.undone ? 'line-through' : ''
                     }`}
                   >
                     {groupName}
                   </span>
                   <ScoreBadge delta={entry.points} size="sm" />
-                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-semibold text-slate-400">
+                  <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted">
                     {OPERATION_LABELS[entry.operation_type]}
                   </span>
+                  {previousEpoch && (
+                    <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+                      Ronda anterior
+                    </span>
+                  )}
                   {entry.undone && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-950/70 text-[10px] font-semibold text-rose-300 border border-rose-900/60">
+                    <span className="rounded border border-terracota/50 bg-terracota/15 px-1.5 py-0.5 text-[10px] font-semibold text-terracota">
                       Revertido
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400 mt-1">
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted">
                   <span>{operatorName}</span>
                   <span>&bull;</span>
                   <span>{formatTimestamp(entry.created_at)}</span>
                 </div>
                 {entry.reason && (
-                  <p className="text-[11px] text-slate-400 mt-1 break-words">
+                  <p className="mt-1 break-words text-[11px] text-muted">
                     {entry.reason}
                   </p>
                 )}
                 {entry.undone && entry.undone_at && (
-                  <p className="text-[11px] text-rose-300/80 mt-1">
+                  <p className="mt-1 text-[11px] text-terracota">
                     Revertido por {undoneByName} &bull; {formatTimestamp(entry.undone_at)}
                   </p>
                 )}
               </div>
             </div>
 
-            {!entry.undone && onUndoClick && (
+            {!entry.undone && !previousEpoch && onUndoClick && (
               canUndo ? (
                 <Button
                   variant="ghost"
                   size="sm"
                   disabled={isPending}
                   onClick={() => onUndoClick(entry, groupName)}
-                  className="text-xs text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 px-2 py-1 shrink-0"
+                  className="shrink-0 px-2 py-1 text-xs text-muted hover:bg-terracota/15 hover:text-terracota"
                   title="Deshacer este movimiento"
                 >
                   {isPending ? 'Revirtiendo...' : 'Deshacer'}
                 </Button>
               ) : (
-                <span className="text-[10px] text-slate-500 shrink-0 pt-1">
+                <span className="shrink-0 pt-1 text-[10px] text-muted">
                   Solo Admin
                 </span>
               )
+            )}
+            {!entry.undone && previousEpoch && (
+              <span className="shrink-0 pt-1 text-[10px] text-muted">
+                No reversible
+              </span>
             )}
           </div>
         );

@@ -11,26 +11,29 @@ export const Button: React.FC<ButtonProps> = ({
   size = 'md',
   className = '',
   disabled,
+  type = 'button',
   ...props
 }) => {
-  const baseStyles = 'inline-flex items-center justify-center font-medium rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer';
+  const baseStyles =
+    'inline-flex items-center justify-center gap-2 font-semibold rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-arena/70 focus:ring-offset-2 focus:ring-offset-bg disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer select-none';
 
   const variants = {
-    primary: 'bg-indigo-600 text-white hover:bg-indigo-500 focus:ring-indigo-500 shadow-sm',
-    secondary: 'bg-slate-800 text-slate-100 hover:bg-slate-700 focus:ring-slate-600 border border-slate-700',
-    danger: 'bg-rose-600 text-white hover:bg-rose-500 focus:ring-rose-500 shadow-sm',
-    outline: 'border border-slate-700 text-slate-300 hover:bg-slate-800 hover:text-white focus:ring-slate-500',
-    ghost: 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60 focus:ring-slate-500',
+    primary: 'bg-arena text-bg hover:bg-arena/90 shadow-sm',
+    secondary: 'bg-surface-2 text-ink hover:bg-line border border-line',
+    danger: 'bg-terracota text-ink hover:bg-terracota/90 shadow-sm',
+    outline: 'border border-line text-ink hover:bg-surface-2',
+    ghost: 'text-muted hover:text-ink hover:bg-surface-2',
   };
 
   const sizes = {
-    sm: 'text-xs px-2.5 py-1.5',
-    md: 'text-sm px-4 py-2',
-    lg: 'text-base px-6 py-3',
+    sm: 'text-xs px-3 py-2 min-h-11',
+    md: 'text-sm px-4 py-2.5 min-h-11',
+    lg: 'text-base px-6 py-3 min-h-12',
   };
 
   return (
     <button
+      type={type}
       className={`${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`}
       disabled={disabled}
       {...props}

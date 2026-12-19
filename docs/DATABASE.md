@@ -218,11 +218,13 @@ ALTER TABLE public.competitions REPLICA IDENTITY FULL;
 ALTER TABLE public.groups REPLICA IDENTITY FULL;
 ALTER TABLE public.score_movements REPLICA IDENTITY FULL;
 ALTER TABLE public.competition_results REPLICA IDENTITY FULL;
+ALTER TABLE public.competition_display_state REPLICA IDENTITY FULL;
 
 ALTER PUBLICATION supabase_realtime ADD TABLE public.competitions;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.groups;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.score_movements;
 ALTER PUBLICATION supabase_realtime ADD TABLE public.competition_results;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.competition_display_state;
 ```
 
 ---
@@ -236,6 +238,7 @@ Las migraciones se encuentran modularizadas en `supabase/migrations/`:
 - `20261218000004_api_grants.sql`
 - `20261218000005_admin_scoring_rpc.sql`
 - `20261219000006_competition_results_publication.sql`
+- `20261219000007_display_control_timer_reset.sql`
 
 O de manera consolidada en:
 - `supabase/schema.sql` (para pegar directamente en el **SQL Editor** del Dashboard de Supabase).
@@ -309,6 +312,26 @@ La migración `20261219000006_competition_results_publication.sql` y la sección
 
 Los permisos directos de escritura sobre `competition_result_publications` y `competition_results` están revocados para `anon` y `authenticated`; la única vía de publicación es esta RPC. Las funciones de inmutabilidad tienen `EXECUTE` revocado para roles de API.
 
+### 8.1.3. Reinicio por rondas, orden de grupos, escena, contador y borrado (Etapa 7.5)
+
+La migración `20261219000007_display_control_timer_reset.sql` añade:
+- Columnas `score_epoch INT NOT NULL DEFAULT 0` en `competitions` y `score_movements` (check ≥ 0).
+- Tabla `competition_score_resets` (auditoría de cada reinicio: `epoch_number`, `reset_by`, `reset_at`, `previous_score_sum`, única por competencia/época).
+- Tabla `competition_display_state` (una fila por competencia): `scene` (`scoreboard`/`ceremony`), `ceremony_publication_id`, estado del contador (`timer_status`, `timer_duration_seconds`, `timer_remaining_seconds`, `timer_ends_at`, `timer_show_minutes`, `timer_sequence`, `timer_last_action`), `updated_by` y `updated_at`.
+- Triggers `enforce_profile_role_protection` (solo Superadmin o `service_role` cambia roles; nunca se queda el sistema sin Superadmin activo) y `enforce_profile_delete_protection`.
+- Trigger de sincronización de puntaje actualizado para aplicar solo movimientos de la `score_epoch` vigente.
+
+| RPC | Roles permitidos | Comportamiento |
+|---|---|---|
+| `admin_reset_scores(p_competition_id)` | Superadmin, Admin | Bloquea competencia y grupos, incrementa `score_epoch`, guarda la suma previa en `competition_score_resets`, deja todos los grupos en `score = 0` y conserva todos los movimientos (los de épocas anteriores dejan de contar y no pueden deshacerse). |
+| `admin_reorder_groups(p_competition_id, p_group_ids)` | Superadmin, Admin | Valida que el arreglo contenga exactamente todos los grupos de la competencia sin duplicados ni nulos y actualiza `display_order` según la posición; el orden de `/display` es siempre por `display_order`. |
+| `admin_set_display_scene(p_competition_id, p_scene, p_publication_id)` | Superadmin, Admin | Cambia la escena compartida a `scoreboard` o `ceremony`; para `ceremony` exige una publicación oficial existente de la competencia y la guarda como `ceremony_publication_id`. |
+| `admin_timer_action(p_competition_id, p_action, p_minutes, p_seconds)` | Superadmin, Admin | Acciones `start`, `pause`, `resume`, `stop` y `add_30`. Valida minutos/segundos, usa hora del servidor (`timer_ends_at = now() + duración`), guarda `timer_show_minutes = (minutos > 0)` y aumenta `timer_sequence` en cada acción para animar cambios. `add_30` solo aplica con contador en marcha o pausa activos y tiempo restante. |
+| `admin_delete_competition_result_publication(p_publication_id)` | Superadmin | Borra resultados y publicación en una transacción con bypass acotado del trigger de inmutabilidad (`app.allow_publication_delete`); si la publicación estaba proyectada, devuelve `scene` a `scoreboard` y limpia `ceremony_publication_id`. La numeración de publicaciones usa `MAX + 1`, por lo que se permiten huecos sin colisiones. |
+| `get_display_control_state(p_competition_id)` | anon, authenticated | Devuelve el estado de escena y contador con `server_now` y segundos restantes calculados en servidor; `STABLE` y de solo lectura. |
+
+Permisos: `anon` y `authenticated` solo tienen `SELECT` sobre `competition_display_state` (y Realtime); `competition_score_resets` solo `SELECT` para `authenticated`. Las escrituras se hacen exclusivamente mediante las RPC anteriores, con `EXECUTE` revocado para `PUBLIC`/`anon` (salvo `get_display_control_state`).
+
 ### 8.2. Seed idempotente (`supabase/seed.sql`)
 - Inserta (si no existe, según UUID fijo) la competencia activa:
   - `id`: `11111111-1111-4111-8111-111111111111`
@@ -325,4 +348,5 @@ Los permisos directos de escritura sobre `competition_result_publications` y `co
   - `profiles` no es accesible para `anon`.
   - Suscripción Realtime al canal de `groups` de la competencia.
   - Endpoint de Auth operativo.
+  - Etapa 7.5: columnas `score_epoch`, lectura pública de `competition_display_state`, bloqueo de escritura anónima en ella, RPC pública `get_display_control_state`, bloqueo anónimo de `competition_score_resets` y de `admin_timer_action`; los faltantes se reportan como `[WARN]` con la migración 007 pendiente. El despliegue de la Edge Function `admin-manage-users` se recuerda como `[WARN]` porque no se verifica con clave anónima.
 - `http://localhost:3000/admin/status` muestra el mismo diagnóstico dentro de la app una vez autenticado.

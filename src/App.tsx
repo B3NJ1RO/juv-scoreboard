@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from '@/contexts';
 import { AdminLayout, DisplayLayout } from '@/layouts';
 import { ProtectedRoute } from '@/components/auth';
@@ -12,8 +12,10 @@ import {
   AdminSettingsPage,
   AdminSystemPage,
   AdminCeremonyPage,
+  AdminControlPage,
+  AdminUsersPage,
+  AdminAccessPage,
   ScoreboardDisplayPage,
-  CeremonyDisplayPage,
 } from '@/pages';
 
 export const App: React.FC = () => {
@@ -37,16 +39,33 @@ export const App: React.FC = () => {
             }
           >
             <Route index element={<AdminDashboardPage />} />
+            <Route
+              path="control"
+              element={
+                <ProtectedRoute allowedRoles={['Admin', 'Superadmin']}>
+                  <AdminControlPage />
+                </ProtectedRoute>
+              }
+            />
             <Route path="history" element={<AdminHistoryPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
             <Route path="ceremony" element={<AdminCeremonyPage />} />
+            <Route
+              path="users"
+              element={
+                <ProtectedRoute allowedRoles={['Superadmin']}>
+                  <AdminUsersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="access" element={<AdminAccessPage />} />
             <Route path="status" element={<AdminSystemPage />} />
           </Route>
 
           {/* Projection / Display Routes (public for OBS) */}
           <Route path="/display" element={<DisplayLayout />}>
             <Route index element={<ScoreboardDisplayPage />} />
-            <Route path="ceremony" element={<CeremonyDisplayPage />} />
+            <Route path="ceremony" element={<Navigate to="/display" replace />} />
           </Route>
 
           {/* Fallback */}
@@ -58,4 +77,3 @@ export const App: React.FC = () => {
 };
 
 export default App;
-

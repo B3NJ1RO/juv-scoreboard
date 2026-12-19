@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   CompetitionRow,
+  CompetitionScoreResetRow,
   GroupRow,
   ProfileRow,
   ScoreMovementRow,
@@ -19,89 +20,23 @@ import {
   validateMovementReason,
   normalizeMovementReason,
 } from '@/domain/scoring';
-import { MOCK_GROUPS, MOCK_HISTORY } from '@/utils/mockData';
+import {
+  readDemoScoreboardStore,
+  subscribeDemoScoreboardStorage,
+  writeDemoScoreboardStore,
+  type DemoScoreboardStore,
+  DEMO_COMPETITION_ID,
+} from '@/utils';
 
-const MOVEMENT_FETCH_LIMIT = 200;
-const DEMO_COMPETITION_ID = 'demo-competition';
 const DEMO_OPERATOR_ID = 'demo-operator';
-
-const DEMO_PROFILES: ProfileRow[] = [
-  {
-    id: 'demo-profile-joel',
-    email: 'joel@demo.local',
-    full_name: 'Superadmin (Joel)',
-    role: 'Superadmin',
-    is_active: true,
-    created_at: '2026-12-17T18:00:00Z',
-    updated_at: '2026-12-17T18:00:00Z',
-  },
-  {
-    id: 'demo-profile-sofia',
-    email: 'sofia@demo.local',
-    full_name: 'Admin (Sofía)',
-    role: 'Admin',
-    is_active: true,
-    created_at: '2026-12-17T18:00:00Z',
-    updated_at: '2026-12-17T18:00:00Z',
-  },
-  {
-    id: 'demo-profile-mateo',
-    email: 'mateo@demo.local',
-    full_name: 'Helper (Mateo)',
-    role: 'Helper',
-    is_active: true,
-    created_at: '2026-12-17T18:00:00Z',
-    updated_at: '2026-12-17T18:00:00Z',
-  },
-];
-
-const DEMO_COMPETITION: CompetitionRow = {
-  id: DEMO_COMPETITION_ID,
-  name: 'Cena de Gala Juvenil (Demo)',
-  description: 'Datos locales de demostración',
-  status: 'active',
-  min_groups: 6,
-  max_groups: 10,
-  created_by: null,
-  created_at: '2026-12-17T18:00:00Z',
-  updated_at: '2026-12-17T18:00:00Z',
-};
-
-const DEMO_GROUPS: GroupRow[] = MOCK_GROUPS.map((group, index) => ({
-  id: group.id,
-  competition_id: DEMO_COMPETITION_ID,
-  name: group.name,
-  color: group.color,
-  is_active: group.isActive,
-  display_order: group.order ?? index + 1,
-  score: group.score,
-  created_at: group.createdAt ?? '2026-12-17T18:00:00Z',
-  updated_at: group.updatedAt ?? '2026-12-17T18:00:00Z',
-}));
-
-const DEMO_PROFILE_BY_NAME = new Map(
-  DEMO_PROFILES.map((profile) => [profile.full_name ?? '', profile.id])
-);
-
-const DEMO_MOVEMENTS: ScoreMovementRow[] = MOCK_HISTORY.map((movement) => ({
-  id: movement.id,
-  competition_id: DEMO_COMPETITION_ID,
-  group_id: movement.groupId,
-  points: movement.points,
-  operation_type: movement.operationType,
-  reason: movement.reason ?? null,
-  created_by:
-    DEMO_PROFILE_BY_NAME.get(movement.responsibleUser) ?? DEMO_OPERATOR_ID,
-  undone: movement.undone,
-  undone_at: movement.undoneAt ?? null,
-  undone_by: movement.undoneBy ?? null,
-  related_movement_id: movement.relatedMovementId ?? null,
-  created_at: movement.timestamp,
-}));
 
 export interface AdminActionResult {
   success: boolean;
   error?: string;
+}
+
+export interface ResetScoresResult extends AdminActionResult {
+  reset?: CompetitionScoreResetRow | null;
 }
 
 export interface AdminScoreboardState {
@@ -136,10 +71,14 @@ export interface AdminScoreboardState {
     isActive: boolean;
   }) => Promise<AdminActionResult>;
   deleteGroup: (groupId: string) => Promise<AdminActionResult>;
+  reorderGroups: (groupIds: string[]) => Promise<AdminActionResult>;
+  resetScores: () => Promise<ResetScoresResult>;
   pendingGroupIds: ReadonlySet<string>;
   pendingMovementIds: ReadonlySet<string>;
   isBulkPending: boolean;
   isGroupMutationPending: boolean;
+  isOrderPending: boolean;
+  isResetPending: boolean;
 }
 
 function compareGroups(a: GroupRow, b: GroupRow): number {
@@ -158,9 +97,9 @@ function mergeMovement(
   movement: ScoreMovementRow
 ): ScoreMovementRow[] {
   const withoutCurrent = movements.filter((item) => item.id !== movement.id);
-  return [movement, ...withoutCurrent]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, MOVEMENT_FETCH_LIMIT);
+  return [movement, ...withoutCurrent].sort((a, b) =>
+    b.created_at.localeCompare(a.created_at)
+  );
 }
 
 function makeDemoId(prefix: string): string {
@@ -177,20 +116,25 @@ function errorMessage(error: unknown, fallback: string): string {
 export function useAdminScoreboard(): AdminScoreboardState {
   const { user, role, permissions } = useAuth();
   const isConfigured = isSupabaseConfigured();
+  const demoInitial = !isConfigured
+    ? readDemoScoreboardStore()
+    : null;
 
   const [competition, setCompetition] = useState<CompetitionRow | null>(() =>
-    isConfigured ? null : DEMO_COMPETITION
+    demoInitial ? demoInitial.competition : null
   );
   const [groups, setGroups] = useState<GroupRow[]>(() =>
-    isConfigured ? [] : sortGroups(DEMO_GROUPS.map((group) => ({ ...group })))
+    demoInitial ? sortGroups(demoInitial.groups) : []
   );
   const [movements, setMovements] = useState<ScoreMovementRow[]>(() =>
-    isConfigured
-      ? []
-      : DEMO_MOVEMENTS.map((movement) => ({ ...movement }))
+    demoInitial
+      ? [...demoInitial.movements].sort((a, b) =>
+          b.created_at.localeCompare(a.created_at)
+        )
+      : []
   );
   const [profiles, setProfiles] = useState<ProfileRow[]>(() =>
-    isConfigured ? [] : DEMO_PROFILES.map((profile) => ({ ...profile }))
+    demoInitial ? demoInitial.profiles : []
   );
   const [status, setStatus] = useState<RealtimeSubscriptionStatus>('DISCONNECTED');
   const [isLoading, setIsLoading] = useState<boolean>(isConfigured);
@@ -203,6 +147,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
   );
   const [isBulkPending, setIsBulkPending] = useState(false);
   const [isGroupMutationPending, setIsGroupMutationPending] = useState(false);
+  const [isOrderPending, setIsOrderPending] = useState(false);
+  const [isResetPending, setIsResetPending] = useState(false);
 
   const mountedRef = useRef(true);
   const loadRequestRef = useRef(0);
@@ -235,11 +181,17 @@ export function useAdminScoreboard(): AdminScoreboardState {
     });
   }, []);
 
+  const reloadGroups = useCallback(async (competitionId: string) => {
+    const loadedGroups = await competitionDataService.getGroups(competitionId);
+    if (!mountedRef.current) return;
+    setGroups(sortGroups(loadedGroups));
+  }, []);
+
   const reloadGroupsAndMovements = useCallback(
     async (competitionId: string) => {
       const [loadedGroups, loadedMovements] = await Promise.all([
         competitionDataService.getGroups(competitionId),
-        competitionDataService.getScoreMovements(competitionId, MOVEMENT_FETCH_LIMIT),
+        competitionDataService.getAllScoreMovements(competitionId),
       ]);
       if (!mountedRef.current) return;
       setGroups(sortGroups(loadedGroups));
@@ -247,12 +199,6 @@ export function useAdminScoreboard(): AdminScoreboardState {
     },
     []
   );
-
-  const reloadGroups = useCallback(async (competitionId: string) => {
-    const loadedGroups = await competitionDataService.getGroups(competitionId);
-    if (!mountedRef.current) return;
-    setGroups(sortGroups(loadedGroups));
-  }, []);
 
   const loadData = useCallback(async () => {
     if (!isConfigured) {
@@ -281,10 +227,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
 
       const [loadedGroups, loadedMovements, loadedProfiles] = await Promise.all([
         competitionDataService.getGroups(activeCompetition.id),
-        competitionDataService.getScoreMovements(
-          activeCompetition.id,
-          MOVEMENT_FETCH_LIMIT
-        ),
+        competitionDataService.getAllScoreMovements(activeCompetition.id),
         competitionDataService.getProfiles(),
       ]);
 
@@ -307,9 +250,40 @@ export function useAdminScoreboard(): AdminScoreboardState {
   useEffect(() => {
     mountedRef.current = true;
     if (!isConfigured) {
+      const syncDemo = () => {
+        const store = readDemoScoreboardStore();
+        if (!mountedRef.current) return;
+        const operatorProfile: ProfileRow = {
+          id: DEMO_OPERATOR_ID,
+          email: user?.email ?? 'operador@demo.local',
+          full_name: user?.fullName ?? 'Operador demo',
+          role,
+          is_active: true,
+          created_at: store.competition.created_at,
+          updated_at: new Date().toISOString(),
+        };
+        setCompetition(store.competition);
+        setGroups(sortGroups(store.groups));
+        setMovements(
+          [...store.movements].sort((a, b) =>
+            b.created_at.localeCompare(a.created_at)
+          )
+        );
+        setProfiles([
+          ...store.profiles.filter((profile) => profile.id !== DEMO_OPERATOR_ID),
+          operatorProfile,
+        ]);
+      };
+
+      syncDemo();
       setIsLoading(false);
+      const unsubscribers = [
+        subscribeDemoScoreboardStorage(syncDemo),
+        // El selector de rol demo cambia el operador mostrado en auditoría.
+      ];
       return () => {
         mountedRef.current = false;
+        unsubscribers.forEach((unsubscribe) => unsubscribe());
       };
     }
 
@@ -317,26 +291,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
     return () => {
       mountedRef.current = false;
     };
-  }, [isConfigured, loadData]);
-
-  useEffect(() => {
-    if (isConfigured) return;
-
-    const operatorProfile: ProfileRow = {
-      id: DEMO_OPERATOR_ID,
-      email: user?.email ?? 'operador@demo.local',
-      full_name: user?.fullName ?? 'Operador demo',
-      role,
-      is_active: true,
-      created_at: '2026-12-17T18:00:00Z',
-      updated_at: new Date().toISOString(),
-    };
-
-    setProfiles((previous) => [
-      operatorProfile,
-      ...previous.filter((profile) => profile.id !== DEMO_OPERATOR_ID),
-    ]);
-  }, [isConfigured, role, user?.email, user?.fullName]);
+  }, [isConfigured, loadData, role, user?.email, user?.fullName]);
 
   useEffect(() => {
     if (!isConfigured || !competition?.id) {
@@ -398,8 +353,20 @@ export function useAdminScoreboard(): AdminScoreboardState {
   }, [isConfigured, competition?.id]);
 
   const refresh = useCallback(async () => {
+    if (!isConfigured) {
+      const store = readDemoScoreboardStore();
+      setCompetition(store.competition);
+      setGroups(sortGroups(store.groups));
+      setMovements(
+        [...store.movements].sort((a, b) =>
+          b.created_at.localeCompare(a.created_at)
+        )
+      );
+      setProfiles(store.profiles);
+      return;
+    }
     await loadData();
-  }, [loadData]);
+  }, [isConfigured, loadData]);
 
   const reloadAfterMutation = useCallback(
     async (competitionId: string) => {
@@ -416,6 +383,27 @@ export function useAdminScoreboard(): AdminScoreboardState {
     },
     [reloadGroupsAndMovements]
   );
+
+  const reloadAllAfterMutation = useCallback(async () => {
+    try {
+      const activeCompetition = await competitionDataService.getActiveCompetition();
+      if (mountedRef.current) setCompetition(activeCompetition);
+      if (activeCompetition) {
+        await reloadGroupsAndMovements(activeCompetition.id);
+      }
+    } catch (err) {
+      setError(
+        errorMessage(
+          err,
+          'La operación se guardó, pero no se pudo actualizar la vista.'
+        )
+      );
+    }
+  }, [reloadGroupsAndMovements]);
+
+  const persistDemo = useCallback((store: DemoScoreboardStore) => {
+    writeDemoScoreboardStore(store);
+  }, []);
 
   const recordScore = useCallback<AdminScoreboardState['recordScore']>(
     async ({ groupId, points, operationType, reason }) => {
@@ -445,7 +433,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
       setGroupPending(groupId, true);
       try {
         if (!isConfigured) {
-          const currentGroup = groupsRef.current.find((group) => group.id === groupId);
+          const store = readDemoScoreboardStore();
+          const currentGroup = store.groups.find((group) => group.id === groupId);
           if (!currentGroup) {
             return { success: false, error: 'El grupo indicado no existe.' };
           }
@@ -466,21 +455,18 @@ export function useAdminScoreboard(): AdminScoreboardState {
             undone_at: null,
             undone_by: null,
             related_movement_id: null,
+            score_epoch: store.competition.score_epoch,
             created_at: now,
           };
-
-          setMovements((previous) => mergeMovement(previous, newMovement));
-          setGroups((previous) =>
-            previous.map((group) =>
+          persistDemo({
+            ...store,
+            groups: store.groups.map((group) =>
               group.id === groupId
-                ? {
-                    ...group,
-                    score: group.score + pointsValidation.value!,
-                    updated_at: now,
-                  }
+                ? { ...group, score: group.score + pointsValidation.value!, updated_at: now }
                 : group
-            )
-          );
+            ),
+            movements: [newMovement, ...store.movements],
+          });
           return { success: true };
         }
 
@@ -506,7 +492,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setGroupPending(groupId, false);
       }
     },
-    [isConfigured, reloadAfterMutation, setGroupPending]
+    [isConfigured, persistDemo, reloadAfterMutation, setGroupPending]
   );
 
   const recordBulkScore = useCallback<AdminScoreboardState['recordBulkScore']>(
@@ -539,7 +525,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
       setIsBulkPending(true);
       try {
         if (!isConfigured) {
-          const activeGroups = groupsRef.current.filter((group) => group.is_active);
+          const store = readDemoScoreboardStore();
+          const activeGroups = store.groups.filter((group) => group.is_active);
           if (activeGroups.length === 0) {
             return { success: false, error: 'No hay grupos activos.' };
           }
@@ -548,7 +535,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
           const normalizedReason = normalizeMovementReason(reason) ?? null;
           const newMovements: ScoreMovementRow[] = activeGroups.map((group) => ({
             id: makeDemoId('mov'),
-            competition_id: activeCompetition.id,
+            competition_id: DEMO_COMPETITION_ID,
             group_id: group.id,
             points: pointsValidation.value!,
             operation_type: 'bulk',
@@ -558,25 +545,19 @@ export function useAdminScoreboard(): AdminScoreboardState {
             undone_at: null,
             undone_by: null,
             related_movement_id: null,
+            score_epoch: store.competition.score_epoch,
             created_at: now,
           }));
 
-          setMovements((previous) =>
-            [...newMovements, ...previous]
-              .sort((a, b) => b.created_at.localeCompare(a.created_at))
-              .slice(0, MOVEMENT_FETCH_LIMIT)
-          );
-          setGroups((previous) =>
-            previous.map((group) =>
+          persistDemo({
+            ...store,
+            groups: store.groups.map((group) =>
               group.is_active
-                ? {
-                    ...group,
-                    score: group.score + pointsValidation.value!,
-                    updated_at: now,
-                  }
+                ? { ...group, score: group.score + pointsValidation.value!, updated_at: now }
                 : group
-            )
-          );
+            ),
+            movements: [...newMovements, ...store.movements],
+          });
           return { success: true };
         }
 
@@ -599,7 +580,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsBulkPending(false);
       }
     },
-    [isConfigured, reloadAfterMutation]
+    [isConfigured, persistDemo, reloadAfterMutation]
   );
 
   const undoMovement = useCallback<AdminScoreboardState['undoMovement']>(
@@ -619,7 +600,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
       setMovementPending(movementId, true);
       try {
         if (!isConfigured) {
-          const target = movementsRef.current.find(
+          const store = readDemoScoreboardStore();
+          const target = store.movements.find(
             (movement) => movement.id === movementId
           );
           if (!target) {
@@ -631,10 +613,18 @@ export function useAdminScoreboard(): AdminScoreboardState {
               error: 'El movimiento ya fue revertido con anterioridad.',
             };
           }
+          if ((target.score_epoch ?? 0) !== store.competition.score_epoch) {
+            return {
+              success: false,
+              error:
+                'El movimiento pertenece a una ronda reiniciada y ya no puede deshacerse.',
+            };
+          }
 
           const now = new Date().toISOString();
-          setMovements((previous) =>
-            previous.map((movement) =>
+          persistDemo({
+            ...store,
+            movements: store.movements.map((movement) =>
               movement.id === movementId
                 ? {
                     ...movement,
@@ -643,19 +633,13 @@ export function useAdminScoreboard(): AdminScoreboardState {
                     undone_by: DEMO_OPERATOR_ID,
                   }
                 : movement
-            )
-          );
-          setGroups((previous) =>
-            previous.map((group) =>
+            ),
+            groups: store.groups.map((group) =>
               group.id === target.group_id
-                ? {
-                    ...group,
-                    score: group.score - target.points,
-                    updated_at: now,
-                  }
+                ? { ...group, score: group.score - target.points, updated_at: now }
                 : group
-            )
-          );
+            ),
+          });
           return { success: true };
         }
 
@@ -677,7 +661,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setMovementPending(movementId, false);
       }
     },
-    [isConfigured, reloadAfterMutation, setMovementPending]
+    [isConfigured, persistDemo, reloadAfterMutation, setMovementPending]
   );
 
   const createGroup = useCallback<AdminScoreboardState['createGroup']>(
@@ -713,7 +697,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
       setIsGroupMutationPending(true);
       try {
         if (!isConfigured) {
-          const currentGroups = groupsRef.current;
+          const store = readDemoScoreboardStore();
+          const currentGroups = store.groups;
           if (currentGroups.length >= activeCompetition.max_groups) {
             return {
               success: false,
@@ -743,7 +728,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
             updated_at: now,
           };
 
-          setGroups((previous) => sortGroups([...previous, newGroup]));
+          persistDemo({ ...store, groups: [...currentGroups, newGroup] });
           return { success: true };
         }
 
@@ -773,7 +758,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsGroupMutationPending(false);
       }
     },
-    [isConfigured, reloadGroups]
+    [isConfigured, persistDemo, reloadGroups]
   );
 
   const updateGroup = useCallback<AdminScoreboardState['updateGroup']>(
@@ -804,7 +789,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
       setGroupPending(groupId, true);
       try {
         if (!isConfigured) {
-          const currentGroups = groupsRef.current;
+          const store = readDemoScoreboardStore();
+          const currentGroups = store.groups;
           const currentGroup = currentGroups.find((group) => group.id === groupId);
           if (!currentGroup) {
             return { success: false, error: 'El grupo indicado no existe.' };
@@ -820,21 +806,20 @@ export function useAdminScoreboard(): AdminScoreboardState {
           }
 
           const now = new Date().toISOString();
-          setGroups((previous) =>
-            sortGroups(
-              previous.map((group) =>
-                group.id === groupId
-                  ? {
-                      ...group,
-                      name: trimmedName,
-                      color: color.trim(),
-                      is_active: isActive,
-                      updated_at: now,
-                    }
-                  : group
-              )
-            )
-          );
+          persistDemo({
+            ...store,
+            groups: currentGroups.map((group) =>
+              group.id === groupId
+                ? {
+                    ...group,
+                    name: trimmedName,
+                    color: color.trim(),
+                    is_active: isActive,
+                    updated_at: now,
+                  }
+                : group
+            ),
+          });
           return { success: true };
         }
 
@@ -868,7 +853,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setGroupPending(groupId, false);
       }
     },
-    [isConfigured, reloadGroups, setGroupPending]
+    [isConfigured, persistDemo, reloadGroups, setGroupPending]
   );
 
   const deleteGroup = useCallback<AdminScoreboardState['deleteGroup']>(
@@ -885,11 +870,9 @@ export function useAdminScoreboard(): AdminScoreboardState {
       setGroupPending(groupId, true);
       try {
         if (!isConfigured) {
-          const activeCompetition = competitionRef.current;
-          if (!activeCompetition) {
-            return { success: false, error: 'No hay una competencia activa.' };
-          }
-          const currentGroups = groupsRef.current;
+          const store = readDemoScoreboardStore();
+          const activeCompetition = store.competition;
+          const currentGroups = store.groups;
           if (!currentGroups.some((group) => group.id === groupId)) {
             return { success: false, error: 'El grupo indicado no existe.' };
           }
@@ -899,14 +882,17 @@ export function useAdminScoreboard(): AdminScoreboardState {
               error: `No se puede eliminar: deben quedar al menos ${activeCompetition.min_groups} grupos.`,
             };
           }
-          if (movementsRef.current.some((movement) => movement.group_id === groupId)) {
+          if (store.movements.some((movement) => movement.group_id === groupId)) {
             return {
               success: false,
               error: 'No se puede eliminar el grupo porque tiene movimientos asociados.',
             };
           }
 
-          setGroups((previous) => previous.filter((group) => group.id !== groupId));
+          persistDemo({
+            ...store,
+            groups: currentGroups.filter((group) => group.id !== groupId),
+          });
           return { success: true };
         }
 
@@ -937,7 +923,146 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setGroupPending(groupId, false);
       }
     },
-    [isConfigured, reloadGroups, setGroupPending]
+    [isConfigured, persistDemo, reloadGroups, setGroupPending]
+  );
+
+  const reorderGroups = useCallback<AdminScoreboardState['reorderGroups']>(
+    async (groupIds) => {
+      if (!permissionsRef.current.canManageGroups) {
+        return { success: false, error: 'Tu rol no tiene permiso para ordenar grupos.' };
+      }
+
+      const activeCompetition = competitionRef.current;
+      if (!activeCompetition) {
+        return { success: false, error: 'No hay una competencia activa.' };
+      }
+
+      const key = 'reorder-groups';
+      if (!trackerRef.current.tryStart(key)) {
+        return { success: false, error: 'Ya se está guardando el orden de grupos.' };
+      }
+
+      setIsOrderPending(true);
+      try {
+        const currentIds = groupsRef.current.map((group) => group.id);
+        const isExactPermutation =
+          groupIds.length === currentIds.length &&
+          new Set(groupIds).size === groupIds.length &&
+          groupIds.every((id) => currentIds.includes(id));
+        if (!isExactPermutation) {
+          return {
+            success: false,
+            error: 'El orden debe incluir exactamente todos los grupos.',
+          };
+        }
+
+        if (!isConfigured) {
+          const store = readDemoScoreboardStore();
+          const orderMap = new Map(groupIds.map((id, index) => [id, index + 1]));
+          persistDemo({
+            ...store,
+            groups: store.groups.map((group) => ({
+              ...group,
+              display_order: orderMap.get(group.id) ?? group.display_order,
+              updated_at: new Date().toISOString(),
+            })),
+          });
+          return { success: true };
+        }
+
+        const { data, error: rpcError } =
+          await competitionDataService.reorderGroups({
+            competitionId: activeCompetition.id,
+            groupIds,
+          });
+        if (rpcError) return { success: false, error: rpcError.message };
+        if (mountedRef.current) setGroups(sortGroups(data));
+        return { success: true };
+      } catch (err) {
+        return {
+          success: false,
+          error: errorMessage(err, 'No se pudo guardar el orden de grupos.'),
+        };
+      } finally {
+        trackerRef.current.finish(key);
+        setIsOrderPending(false);
+      }
+    },
+    [isConfigured, persistDemo]
+  );
+
+  const resetScores = useCallback<AdminScoreboardState['resetScores']>(
+    async () => {
+      if (!permissionsRef.current.canManageGroups) {
+        return {
+          success: false,
+          error: 'Solo Admin y Superadmin pueden reiniciar las puntuaciones.',
+        };
+      }
+
+      const activeCompetition = competitionRef.current;
+      if (!activeCompetition) {
+        return { success: false, error: 'No hay una competencia activa.' };
+      }
+
+      const key = 'reset-scores';
+      if (!trackerRef.current.tryStart(key)) {
+        return { success: false, error: 'Ya hay un reinicio de puntuaciones en curso.' };
+      }
+
+      setIsResetPending(true);
+      try {
+        if (!isConfigured) {
+          const store = readDemoScoreboardStore();
+          const now = new Date().toISOString();
+          const previousSum = store.groups.reduce(
+            (sum, group) => sum + group.score,
+            0
+          );
+          const nextEpoch = store.competition.score_epoch + 1;
+          const reset: CompetitionScoreResetRow = {
+            id: makeDemoId('reset'),
+            competition_id: DEMO_COMPETITION_ID,
+            epoch_number: nextEpoch,
+            reset_by: DEMO_OPERATOR_ID,
+            reset_at: now,
+            previous_score_sum: previousSum,
+          };
+          persistDemo({
+            ...store,
+            competition: {
+              ...store.competition,
+              score_epoch: nextEpoch,
+              updated_at: now,
+            },
+            groups: store.groups.map((group) => ({
+              ...group,
+              score: 0,
+              updated_at: now,
+            })),
+            resets: [reset, ...store.resets],
+          });
+          return { success: true, reset };
+        }
+
+        const { data, error: rpcError } =
+          await competitionDataService.resetScores({
+            competitionId: activeCompetition.id,
+          });
+        if (rpcError) return { success: false, error: rpcError.message };
+        await reloadAllAfterMutation();
+        return { success: true, reset: data };
+      } catch (err) {
+        return {
+          success: false,
+          error: errorMessage(err, 'No se pudieron reiniciar las puntuaciones.'),
+        };
+      } finally {
+        trackerRef.current.finish(key);
+        setIsResetPending(false);
+      }
+    },
+    [isConfigured, persistDemo, reloadAllAfterMutation]
   );
 
   return {
@@ -956,9 +1081,13 @@ export function useAdminScoreboard(): AdminScoreboardState {
     createGroup,
     updateGroup,
     deleteGroup,
+    reorderGroups,
+    resetScores,
     pendingGroupIds,
     pendingMovementIds,
     isBulkPending,
     isGroupMutationPending,
+    isOrderPending,
+    isResetPending,
   };
 }

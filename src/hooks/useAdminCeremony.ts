@@ -17,38 +17,16 @@ import {
   createCeremonySnapshot,
 } from '@/domain/ceremony';
 import {
+  DEFAULT_DEMO_COMPETITION,
   getLatestDemoCeremony,
-  MOCK_GROUPS,
   readDemoCeremonyStore,
+  readDemoDisplayState,
+  readDemoScoreboardStore,
+  subscribeDemoCeremonyStorage,
   writeDemoCeremonyStore,
+  writeDemoDisplayState,
 } from '@/utils';
 import { useAuth } from '@/hooks/useAuth';
-
-const DEMO_COMPETITION_ID = 'demo-competition';
-
-const DEMO_COMPETITION: CompetitionRow = {
-  id: DEMO_COMPETITION_ID,
-  name: 'Cena de Gala Juvenil (Demo)',
-  description: 'Datos locales de demostración',
-  status: 'active',
-  min_groups: 6,
-  max_groups: 10,
-  created_by: null,
-  created_at: '2026-12-17T18:00:00Z',
-  updated_at: '2026-12-17T18:00:00Z',
-};
-
-const DEMO_GROUPS: GroupRow[] = MOCK_GROUPS.map((group, index) => ({
-  id: `group-${index + 1}`,
-  competition_id: DEMO_COMPETITION_ID,
-  name: group.name,
-  color: group.color,
-  is_active: group.isActive,
-  display_order: group.order ?? index + 1,
-  score: group.score,
-  created_at: group.createdAt ?? '2026-12-17T18:00:00Z',
-  updated_at: group.updatedAt ?? '2026-12-17T18:00:00Z',
-}));
 
 export interface CeremonyAdminActionResult {
   success: boolean;
@@ -66,10 +44,15 @@ export interface AdminCeremonyState {
   status: RealtimeSubscriptionStatus;
   isLoading: boolean;
   isPublishing: boolean;
+  isDeleting: boolean;
   error: string | null;
   refresh: () => Promise<void>;
   publishResults: () => Promise<CeremonyAdminActionResult>;
+  deletePublication: (
+    publicationId: string
+  ) => Promise<CeremonyAdminActionResult>;
   canPublish: boolean;
+  canDelete: boolean;
 }
 
 function errorMessage(error: unknown, fallback: string): string {
@@ -77,34 +60,26 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 export function useAdminCeremony(): AdminCeremonyState {
-  const {
-    user,
-    role,
-    permissions,
-    isConfigured,
-  } = useAuth();
+  const { user, role, permissions, isConfigured } = useAuth();
 
-  const demoPublications = !isConfigured
-    ? readDemoCeremonyStore().publications
-    : [];
+  const demoStore = !isConfigured ? readDemoCeremonyStore() : null;
+  const demoScoreboard = !isConfigured ? readDemoScoreboardStore() : null;
   const demoLatest = !isConfigured
-    ? getLatestDemoCeremony(readDemoCeremonyStore())
+    ? getLatestDemoCeremony(demoStore!)
     : { publication: null, results: [] };
 
   const [competition, setCompetition] = useState<CompetitionRow | null>(() =>
-    isConfigured ? null : DEMO_COMPETITION
+    isConfigured ? null : demoScoreboard?.competition ?? DEFAULT_DEMO_COMPETITION
   );
   const [groups, setGroups] = useState<GroupRow[]>(() =>
-    isConfigured
-      ? []
-      : [...DEMO_GROUPS].sort((a, b) => a.display_order - b.display_order)
+    isConfigured ? [] : [...(demoScoreboard?.groups ?? [])]
   );
   const [profiles, setProfiles] = useState<ProfileRow[]>(() =>
-    isConfigured ? [] : []
+    isConfigured ? [] : [...(demoScoreboard?.profiles ?? [])]
   );
   const [publications, setPublications] = useState<
     CompetitionResultPublicationRow[]
-  >(() => demoPublications);
+  >(() => demoStore?.publications ?? []);
   const [latestPublication, setLatestPublication] =
     useState<CompetitionResultPublicationRow | null>(
       () => demoLatest.publication
@@ -115,6 +90,7 @@ export function useAdminCeremony(): AdminCeremonyState {
   const [status, setStatus] = useState<RealtimeSubscriptionStatus>('DISCONNECTED');
   const [isLoading, setIsLoading] = useState<boolean>(isConfigured);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
@@ -148,7 +124,20 @@ export function useAdminCeremony(): AdminCeremonyState {
 
   const loadData = useCallback(async () => {
     if (!isConfigured) {
+      const sb = readDemoScoreboardStore();
+      const store = readDemoCeremonyStore();
+      const latest = getLatestDemoCeremony(store);
+      if (!mountedRef.current) return;
+      setCompetition(sb.competition);
+      setGroups(sb.groups);
+      setProfiles(sb.profiles);
+      publicationsRef.current = store.publications;
+      setPublications(store.publications);
+      setLatestPublication(latest.publication);
+      setLatestResults(latest.results);
       setIsLoading(false);
+      setStatus('DISCONNECTED');
+      setError(null);
       return;
     }
 
@@ -243,14 +232,24 @@ export function useAdminCeremony(): AdminCeremonyState {
     }
 
     setIsLoading(false);
-    const store = readDemoCeremonyStore();
-    const latest = getLatestDemoCeremony(store);
-    setCompetition(DEMO_COMPETITION);
-    setPublications(store.publications);
-    setLatestPublication(latest.publication);
-    setLatestResults(latest.results);
-    setError(null);
-    setStatus('DISCONNECTED');
+    const syncDemo = () => {
+      const store = readDemoCeremonyStore();
+      const latest = getLatestDemoCeremony(store);
+      const sb = readDemoScoreboardStore();
+      if (!mountedRef.current) return;
+      setCompetition(sb.competition);
+      setGroups(sb.groups);
+      setProfiles(sb.profiles);
+      publicationsRef.current = store.publications;
+      setPublications(store.publications);
+      setLatestPublication(latest.publication);
+      setLatestResults(latest.results);
+      setError(null);
+      setStatus('DISCONNECTED');
+      setIsLoading(false);
+    };
+    syncDemo();
+    return subscribeDemoCeremonyStorage(syncDemo);
   }, [isConfigured, loadData]);
 
   useEffect(() => {
@@ -265,7 +264,10 @@ export function useAdminCeremony(): AdminCeremonyState {
       created_at: '2026-12-17T18:00:00Z',
       updated_at: new Date().toISOString(),
     };
-    setProfiles([profile]);
+    setProfiles((previous) => [
+      profile,
+      ...previous.filter((item) => item.id !== profile.id),
+    ]);
   }, [isConfigured, role, user?.email, user?.fullName, user?.id]);
 
   useEffect(() => {
@@ -291,6 +293,7 @@ export function useAdminCeremony(): AdminCeremonyState {
       competition.id,
       {
         onResultChange: () => scheduleLatestReload(),
+        onPublicationChange: () => scheduleLatestReload(),
         onStatusChange: (newStatus) => {
           if (!mountedRef.current) return;
           setStatus(newStatus);
@@ -396,6 +399,94 @@ export function useAdminCeremony(): AdminCeremonyState {
     }
   }, [isConfigured, loadLatestPublished]);
 
+  const deletePublication = useCallback<
+    AdminCeremonyState['deletePublication']
+  >(async (publicationId) => {
+    if (!permissionsRef.current.canManageUsers) {
+      return {
+        success: false,
+        error: 'Solo Superadmin puede eliminar versiones del historial.',
+      };
+    }
+
+    const activeCompetition = competitionRef.current;
+    if (!activeCompetition) {
+      return {
+        success: false,
+        error: 'No hay una competencia activa.',
+      };
+    }
+
+    const key = `delete-publication:${publicationId}`;
+    if (!trackerRef.current.tryStart(key)) {
+      return {
+        success: false,
+        error: 'Ya hay una operación en curso para esta versión.',
+      };
+    }
+
+    setIsDeleting(true);
+    try {
+      if (!isConfigured) {
+        const store = readDemoCeremonyStore();
+        const removed = store.publications.find(
+          (item) => item.id === publicationId
+        );
+        if (!removed) {
+          return { success: false, error: 'La publicación indicada no existe.' };
+        }
+        const nextStore = {
+          publications: store.publications.filter(
+            (item) => item.id !== publicationId
+          ),
+          results: store.results.filter(
+            (result) => result.publication_id !== publicationId
+          ),
+        };
+        writeDemoCeremonyStore(nextStore);
+        const display = readDemoDisplayState();
+        if (display.ceremony_publication_id === publicationId) {
+          writeDemoDisplayState({
+            ...display,
+            scene: 'scoreboard',
+            ceremony_publication_id: null,
+          });
+        }
+        const latest = getLatestDemoCeremony(nextStore);
+        publicationsRef.current = nextStore.publications;
+        setPublications(nextStore.publications);
+        setLatestPublication(latest.publication);
+        setLatestResults(latest.results);
+        return { success: true, publication: removed };
+      }
+
+      const { success, error: rpcError } =
+        await competitionDataService.deleteCompetitionResultPublication({
+          publicationId,
+        });
+      if (rpcError) return { success: false, error: rpcError.message };
+      if (!success) {
+        return {
+          success: false,
+          error: 'No se pudo eliminar la versión del historial.',
+        };
+      }
+      await loadLatestPublished(activeCompetition.id);
+      return { success: true };
+    } catch (err) {
+      return {
+        success: false,
+        error: errorMessage(
+          err,
+          'No se pudo eliminar la versión del historial.'
+        ),
+      };
+    } finally {
+      trackerRef.current.finish(key);
+      setIsDeleting(false);
+    }
+  }, [isConfigured, loadLatestPublished]);
+
   return {
     competition,
     groups,
@@ -406,9 +497,12 @@ export function useAdminCeremony(): AdminCeremonyState {
     status,
     isLoading,
     isPublishing,
+    isDeleting,
     error,
     refresh,
     publishResults,
+    deletePublication,
     canPublish: permissions.canManageCompetitions,
+    canDelete: permissions.canManageUsers,
   };
 }

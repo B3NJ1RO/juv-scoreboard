@@ -54,21 +54,21 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
   };
 
   return (
-    <Card className="bg-slate-900/90 border-slate-800">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+    <Card className="border-line bg-surface/90">
+      <div className="flex items-center justify-between border-b border-line pb-3">
         <div>
-          <h4 className="text-sm font-bold text-white flex items-center gap-2">
+          <h4 className="flex items-center gap-2 text-sm font-bold text-ink">
             <span>⚡</span> Acciones Globales
           </h4>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="mt-0.5 text-xs text-muted">
             Aplica la misma cantidad a todos los grupos activos.
           </p>
         </div>
       </div>
 
-      <div className="pt-3 space-y-3">
+      <div className="space-y-3 pt-3">
         {!canRecord && (
-          <div className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-400">
+          <div className="rounded-lg border border-line bg-bg p-2.5 text-[11px] text-muted">
             Tu rol puede consultar, pero no registrar puntos.
           </div>
         )}
@@ -76,7 +76,7 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
         <div>
           <label
             htmlFor="bulk-note"
-            className="block text-[11px] font-semibold text-slate-400 mb-1"
+            className="mb-1 block text-[11px] font-semibold text-muted"
           >
             Nota opcional para todos los movimientos
           </label>
@@ -88,12 +88,12 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
             onChange={(event) => setNote(event.target.value)}
             disabled={disabled}
             placeholder="Ej. Puntuación general de la dinámica"
-            className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50"
+            className="min-h-11 w-full rounded-xl border border-line bg-bg px-2.5 py-1.5 text-xs text-ink placeholder:text-muted/60 focus:outline-none focus:ring-1 focus:ring-arena disabled:opacity-50"
           />
         </div>
 
         <div>
-          <div className="text-xs font-semibold text-slate-400 mb-1.5">
+          <div className="mb-1.5 text-xs font-semibold text-muted">
             Aplicar rápido:
           </div>
           <div className="grid grid-cols-3 gap-2">
@@ -105,13 +105,13 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
                 whileTap={disabled ? undefined : { scale: 0.96 }}
                 onClick={() => handleQuick(points)}
                 disabled={disabled}
-                className="py-1.5 px-2 rounded-lg text-xs font-bold bg-indigo-950 text-indigo-300 border border-indigo-800 hover:bg-indigo-900 hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="min-h-11 cursor-pointer rounded-lg border border-salvia/50 bg-salvia/15 px-2 py-1.5 text-xs font-bold text-ink transition-colors hover:bg-salvia/30 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 +{points} a todos
               </motion.button>
             ))}
           </div>
-          <div className="grid grid-cols-3 gap-2 mt-2">
+          <div className="mt-2 grid grid-cols-3 gap-2">
             {QUICK_POINTS.map((points) => (
               <motion.button
                 key={`bulk-sub-${points}`}
@@ -120,7 +120,7 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
                 whileTap={disabled ? undefined : { scale: 0.96 }}
                 onClick={() => handleQuick(-points)}
                 disabled={disabled}
-                className="py-1.5 px-2 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="min-h-11 cursor-pointer rounded-lg border border-terracota/50 bg-terracota/15 px-2 py-1.5 text-xs font-bold text-ink transition-colors hover:bg-terracota/30 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 -{points} a todos
               </motion.button>
@@ -128,10 +128,10 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
           </div>
         </div>
 
-        <form onSubmit={handleCustomSubmit} className="space-y-2 pt-2 border-t border-slate-800">
+        <form onSubmit={handleCustomSubmit} className="space-y-2 border-t border-line pt-2">
           <label
             htmlFor="bulk-custom"
-            className="block text-[11px] font-semibold text-slate-400"
+            className="block text-[11px] font-semibold text-muted"
           >
             Cantidad personalizada (positiva o negativa)
           </label>
@@ -144,7 +144,7 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
               onChange={(event) => setCustomAmount(event.target.value)}
               disabled={disabled}
               placeholder="Ej. 25 o -15"
-              className="min-w-0 flex-1 bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50"
+              className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-2.5 py-1.5 font-mono text-xs text-ink placeholder:text-muted/60 focus:outline-none focus:ring-1 focus:ring-arena disabled:opacity-50"
             />
             <Button type="submit" size="sm" disabled={disabled}>
               {isPending ? 'Aplicando...' : 'Aplicar'}
@@ -153,7 +153,7 @@ export const BulkActionPanel: React.FC<BulkActionPanelProps> = ({
         </form>
 
         {localError && (
-          <p role="alert" className="text-[11px] text-rose-300 font-medium">
+          <p role="alert" className="text-[11px] font-medium text-terracota">
             {localError}
           </p>
         )}

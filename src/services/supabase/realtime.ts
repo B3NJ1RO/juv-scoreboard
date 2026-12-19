@@ -1,6 +1,8 @@
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { getSupabaseClient, isSupabaseConfigured } from './client';
 import type {
+  CompetitionDisplayStateRow,
+  CompetitionResultPublicationRow,
   CompetitionResultRow,
   CompetitionRow,
   GroupRow,
@@ -14,11 +16,18 @@ export interface RealtimeScoreboardCallbacks {
   onMovementChange?: (payload: RealtimePostgresChangesPayload<ScoreMovementRow>) => void;
   onCompetitionChange?: (payload: RealtimePostgresChangesPayload<CompetitionRow>) => void;
   onResultChange?: (payload: RealtimePostgresChangesPayload<CompetitionResultRow>) => void;
+  onPublicationChange?: (
+    payload: RealtimePostgresChangesPayload<CompetitionResultPublicationRow>
+  ) => void;
+  onDisplayStateChange?: (
+    payload: RealtimePostgresChangesPayload<CompetitionDisplayStateRow>
+  ) => void;
   onStatusChange?: (status: RealtimeSubscriptionStatus) => void;
 }
 
 export class RealtimeService {
   private activeChannels: Map<string, RealtimeChannel> = new Map();
+  private sequence = 0;
 
   /**
    * Suscribe a eventos en tiempo real de una competencia específica.
@@ -28,7 +37,7 @@ export class RealtimeService {
     competitionId: string,
     callbacks: RealtimeScoreboardCallbacks
   ): { channelName: string; unsubscribe: () => Promise<void> } {
-    const channelName = `competition-${competitionId}`;
+    const channelName = `competition-${competitionId}-${++this.sequence}`;
 
     if (!isSupabaseConfigured()) {
       callbacks.onStatusChange?.('DISCONNECTED');
@@ -107,6 +116,38 @@ export class RealtimeService {
       },
       (payload) => {
         callbacks.onResultChange?.(payload as RealtimePostgresChangesPayload<CompetitionResultRow>);
+      }
+    );
+
+    // 5. Escuchar altas/bajas de versiones publicadas
+    channel.on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'competition_result_publications',
+        filter: `competition_id=eq.${competitionId}`,
+      },
+      (payload) => {
+        callbacks.onPublicationChange?.(
+          payload as RealtimePostgresChangesPayload<CompetitionResultPublicationRow>
+        );
+      }
+    );
+
+    // 6. Escuchar escena de proyección y contador compartido
+    channel.on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'competition_display_state',
+        filter: `competition_id=eq.${competitionId}`,
+      },
+      (payload) => {
+        callbacks.onDisplayStateChange?.(
+          payload as RealtimePostgresChangesPayload<CompetitionDisplayStateRow>
+        );
       }
     );
 

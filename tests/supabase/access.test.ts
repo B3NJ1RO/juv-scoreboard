@@ -34,6 +34,67 @@ describe('getRouteAccess', () => {
       getRouteAccess({ isConfigured: true, isLoading: false, isAuthenticated: true })
     ).toBe('allow-authenticated');
   });
+
+  it('restringe rutas según los roles autorizados cuando se especifican', () => {
+    expect(
+      getRouteAccess({
+        isConfigured: true,
+        isLoading: false,
+        isAuthenticated: true,
+        role: 'Superadmin',
+        allowedRoles: ['Superadmin'],
+      })
+    ).toBe('allow-authenticated');
+
+    expect(
+      getRouteAccess({
+        isConfigured: true,
+        isLoading: false,
+        isAuthenticated: true,
+        role: 'Admin',
+        allowedRoles: ['Superadmin'],
+      })
+    ).toBe('redirect-forbidden');
+
+    expect(
+      getRouteAccess({
+        isConfigured: true,
+        isLoading: false,
+        isAuthenticated: true,
+        role: 'Admin',
+        allowedRoles: ['Superadmin', 'Admin'],
+      })
+    ).toBe('allow-authenticated');
+
+    expect(
+      getRouteAccess({
+        isConfigured: true,
+        isLoading: false,
+        isAuthenticated: true,
+        role: 'Observer',
+        allowedRoles: ['Superadmin', 'Admin'],
+      })
+    ).toBe('redirect-forbidden');
+
+    expect(
+      getRouteAccess({
+        isConfigured: true,
+        isLoading: false,
+        isAuthenticated: true,
+        allowedRoles: ['Superadmin'],
+      })
+    ).toBe('redirect-forbidden');
+
+    expect(
+      getRouteAccess({
+        isConfigured: false,
+        isLoading: false,
+        isAuthenticated: false,
+        role: 'Observer',
+        allowedRoles: ['Superadmin'],
+      })
+    ).toBe('allow-demo');
+  });
 });
 
 describe('shouldRedirectAuthenticatedFromLogin', () => {

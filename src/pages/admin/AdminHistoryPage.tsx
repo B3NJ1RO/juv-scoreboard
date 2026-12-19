@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ScoreMovementRow } from '@/types/database';
 import { formatTimestamp, resolveOperatorName } from '@/utils';
@@ -64,14 +64,23 @@ export const AdminHistoryPage: React.FC = () => {
     }, 4500);
   }, []);
 
-  const groupMap = new Map(groups.map((group) => [group.id, group]));
+  const groupMap = useMemo(
+    () => new Map(groups.map((group) => [group.id, group])),
+    [groups]
+  );
+
+  const currentEpoch = competition?.score_epoch ?? 0;
 
   const filteredHistory = movements.filter((entry) => {
     if (filterGroupId === 'all') return true;
     return entry.group_id === filterGroupId;
   });
 
+  const isFromPreviousEpoch = (entry: ScoreMovementRow): boolean =>
+    (entry.score_epoch ?? 0) !== currentEpoch;
+
   const openUndo = (entry: ScoreMovementRow) => {
+    if (isFromPreviousEpoch(entry)) return;
     setSelectedEntry(entry);
     setUndoError(null);
   };
@@ -107,20 +116,19 @@ export const AdminHistoryPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800">
+      <div className="flex flex-col justify-between gap-4 border-b border-line pb-2 sm:flex-row sm:items-center">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-purple-950 text-purple-300 border border-purple-800">
-              Auditoría
-            </span>
+            <Badge variant="info">Auditoría</Badge>
             <Badge variant={isConfigured ? 'info' : 'default'}>
               {isConfigured ? (status === 'SUBSCRIBED' ? 'En vivo' : status) : 'Modo demo local'}
             </Badge>
+            <Badge variant="default">Ronda {currentEpoch}</Badge>
           </div>
-          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1">
+          <h2 className="mt-1 text-2xl font-black tracking-tight text-ink sm:text-3xl">
             Historial de Movimientos
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400">
+          <p className="text-xs text-muted sm:text-sm">
             {competition
               ? `${competition.name} · grupo, puntos, operador, hora y nota opcional.`
               : 'Registro cronológico de movimientos.'}
@@ -128,14 +136,14 @@ export const AdminHistoryPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="groupFilter" className="text-xs text-slate-400">
+          <label htmlFor="groupFilter" className="text-xs text-muted">
             Filtrar por grupo:
           </label>
           <select
             id="groupFilter"
             value={filterGroupId}
             onChange={(event) => setFilterGroupId(event.target.value)}
-            className="bg-slate-900 text-slate-200 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
+            className="min-h-11 cursor-pointer rounded-xl border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink focus:outline-none focus:ring-1 focus:ring-arena"
           >
             <option value="all">Todos los grupos ({movements.length})</option>
             {groups.map((group) => (
@@ -158,10 +166,10 @@ export const AdminHistoryPage: React.FC = () => {
       {feedback && (
         <div
           role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`p-3 rounded-xl border text-xs font-semibold ${
+          className={`rounded-xl border p-3 text-xs font-semibold ${
             feedback.type === 'error'
-              ? 'bg-rose-950/70 border-rose-800 text-rose-200'
-              : 'bg-emerald-950/60 border-emerald-800 text-emerald-200'
+              ? 'border-terracota/60 bg-terracota/15 text-ink'
+              : 'border-salvia/50 bg-salvia/15 text-ink'
           }`}
         >
           {feedback.message}
@@ -169,11 +177,16 @@ export const AdminHistoryPage: React.FC = () => {
       )}
 
       {!permissions.canUndoMovements && (
-        <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-400">
-          Tu rol <strong className="text-slate-200">{permissions.canViewAudits ? 'permite' : 'no permite'}</strong>{' '}
+        <div className="rounded-xl border border-line bg-surface p-3 text-xs text-muted">
+          Tu rol <strong className="text-ink">{permissions.canViewAudits ? 'permite' : 'no permite'}</strong>{' '}
           consultar la auditoría, pero solo Admin y Superadmin pueden deshacer movimientos.
         </div>
       )}
+
+      <p className="text-[11px] text-muted">
+        Los movimientos de rondas anteriores al último reinicio se conservan en la
+        auditoría, pero no pueden deshacerse ni vuelven a contar en las franjas.
+      </p>
 
       {isLoading ? (
         <LoadingScreen
@@ -182,7 +195,10 @@ export const AdminHistoryPage: React.FC = () => {
         />
       ) : error && !competition ? (
         <div className="space-y-4">
-          <div role="alert" className="p-4 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 text-sm">
+          <div
+            role="alert"
+            className="rounded-xl border border-terracota/50 bg-terracota/15 p-4 text-sm text-ink"
+          >
             {error}
           </div>
           <Button variant="secondary" onClick={() => void refresh()}>
@@ -190,7 +206,7 @@ export const AdminHistoryPage: React.FC = () => {
           </Button>
         </div>
       ) : error ? (
-        <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-800 text-amber-200 text-xs">
+        <div className="rounded-xl border border-arena/50 bg-arena/10 p-3 text-xs text-muted">
           {error}
         </div>
       ) : filteredHistory.length === 0 ? (
@@ -205,70 +221,80 @@ export const AdminHistoryPage: React.FC = () => {
           onAction={filterGroupId === 'all' ? undefined : () => setFilterGroupId('all')}
         />
       ) : (
-        <Card className="overflow-hidden p-0 border-slate-800">
+        <Card className="overflow-hidden border-line p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead className="bg-slate-900/90 text-slate-400 uppercase tracking-wider text-[11px] border-b border-slate-800">
+            <table className="w-full min-w-[720px] text-left text-xs sm:text-sm">
+              <thead className="border-b border-line bg-surface-2/90 text-[11px] uppercase tracking-wider text-muted">
                 <tr>
-                  <th className="py-3 px-4 font-semibold">Hora</th>
-                  <th className="py-3 px-4 font-semibold">Grupo</th>
-                  <th className="py-3 px-4 font-semibold text-center">Puntos</th>
-                  <th className="py-3 px-4 font-semibold">Tipo</th>
-                  <th className="py-3 px-4 font-semibold">Nota</th>
-                  <th className="py-3 px-4 font-semibold">Operador</th>
-                  <th className="py-3 px-4 font-semibold text-right">Acción</th>
+                  <th className="px-4 py-3 font-semibold">Hora</th>
+                  <th className="px-4 py-3 font-semibold">Grupo</th>
+                  <th className="px-4 py-3 text-center font-semibold">Puntos</th>
+                  <th className="px-4 py-3 font-semibold">Tipo</th>
+                  <th className="px-4 py-3 font-semibold">Nota</th>
+                  <th className="px-4 py-3 font-semibold">Operador</th>
+                  <th className="px-4 py-3 text-right font-semibold">Acción</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-line/80">
                 {filteredHistory.map((entry) => {
                   const group = groupMap.get(entry.group_id);
                   const isPending = pendingMovementIds.has(entry.id);
+                  const previousEpoch = isFromPreviousEpoch(entry);
 
                   return (
                     <tr
                       key={entry.id}
-                      className={`hover:bg-slate-800/40 transition-colors ${
+                      className={`transition-colors hover:bg-surface-2/40 ${
                         entry.undone ? 'opacity-50' : ''
                       }`}
                     >
-                      <td className="py-3.5 px-4 font-mono text-xs text-slate-400 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs text-muted">
                         {formatTimestamp(entry.created_at)}
                       </td>
-                      <td className="py-3.5 px-4 font-bold text-white whitespace-nowrap">
+                      <td className="whitespace-nowrap px-4 py-3.5 font-bold text-ink">
                         <div className="flex items-center gap-2">
                           <span
-                            className="w-3 h-3 rounded-full shrink-0 shadow-sm"
-                            style={{ backgroundColor: group ? group.color : '#6366f1' }}
+                            className="h-3 w-3 shrink-0 rounded-full shadow-sm"
+                            style={{ backgroundColor: group ? group.color : '#739099' }}
                           />
                           <span className={entry.undone ? 'line-through' : ''}>
                             {group ? group.name : 'Grupo no encontrado'}
                           </span>
                         </div>
                       </td>
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-center">
                         <ScoreBadge delta={entry.points} size="sm" />
                       </td>
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <Badge variant={entry.operation_type === 'bulk' ? 'info' : 'default'}>
-                          {OPERATION_LABELS[entry.operation_type]}
-                        </Badge>
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant={entry.operation_type === 'bulk' ? 'info' : 'default'}>
+                            {OPERATION_LABELS[entry.operation_type]}
+                          </Badge>
+                          {previousEpoch && (
+                            <Badge variant="default">Ronda anterior</Badge>
+                          )}
+                        </div>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-300 max-w-xs">
+                      <td className="max-w-xs px-4 py-3.5 text-ink/80">
                         <span className="line-clamp-2">{entry.reason ?? '—'}</span>
                       </td>
-                      <td className="py-3.5 px-4 text-slate-400 whitespace-nowrap">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-muted">
                         <div>{resolveOperatorName(entry.created_by, profiles)}</div>
                         {entry.undone && entry.undone_at && (
-                          <div className="text-[11px] text-rose-300/80 mt-0.5">
+                          <div className="mt-0.5 text-[11px] text-terracota">
                             Revertido por {resolveOperatorName(entry.undone_by, profiles)} ·{' '}
                             {formatTimestamp(entry.undone_at)}
                           </div>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-right">
                         {entry.undone ? (
-                          <span className="text-[11px] text-slate-500 font-semibold uppercase">
+                          <span className="text-[11px] font-semibold uppercase text-muted">
                             Revertido
+                          </span>
+                        ) : previousEpoch ? (
+                          <span className="text-[11px] font-semibold text-muted">
+                            No reversible
                           </span>
                         ) : permissions.canUndoMovements ? (
                           <Button
@@ -276,12 +302,12 @@ export const AdminHistoryPage: React.FC = () => {
                             size="sm"
                             disabled={isPending}
                             onClick={() => openUndo(entry)}
-                            className="text-xs text-slate-400 hover:text-rose-400 hover:bg-rose-950/40"
+                            className="text-xs text-muted hover:bg-terracota/15 hover:text-terracota"
                           >
                             {isPending ? 'Revirtiendo...' : 'Deshacer'}
                           </Button>
                         ) : (
-                          <span className="text-[11px] text-slate-500 font-semibold">
+                          <span className="text-[11px] font-semibold text-muted">
                             Solo Admin
                           </span>
                         )}
@@ -296,9 +322,9 @@ export const AdminHistoryPage: React.FC = () => {
       )}
 
       {groups.length === 0 && competition && !isLoading && (
-        <Card className="text-xs text-slate-400">
+        <Card className="text-xs text-muted">
           No hay grupos configurados.{' '}
-          <Link to="/admin/settings" className="text-indigo-400 hover:text-indigo-300 font-semibold">
+          <Link to="/admin/settings" className="font-semibold text-azulgris hover:text-arena">
             Ir a configuración de grupos
           </Link>
         </Card>
@@ -332,33 +358,33 @@ export const AdminHistoryPage: React.FC = () => {
       >
         {selectedEntry && (
           <div className="space-y-3">
-            <div className="p-3 rounded-xl bg-slate-800/60 border border-slate-700 space-y-1.5 text-xs">
+            <div className="space-y-1.5 rounded-xl border border-line bg-surface-2/60 p-3 text-xs">
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Grupo:</span>
-                <span className="font-bold text-white">
+                <span className="text-muted">Grupo:</span>
+                <span className="font-bold text-ink">
                   {groupMap.get(selectedEntry.group_id)?.name ?? 'Grupo no encontrado'}
                 </span>
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Puntos:</span>
+                <span className="text-muted">Puntos:</span>
                 <ScoreBadge delta={selectedEntry.points} size="sm" />
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Operador original:</span>
-                <span className="text-slate-300">
+                <span className="text-muted">Operador original:</span>
+                <span className="text-ink">
                   {resolveOperatorName(selectedEntry.created_by, profiles)}
                 </span>
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-slate-400">Nota:</span>
-                <span className="text-slate-300 text-right">
+                <span className="text-muted">Nota:</span>
+                <span className="text-right text-ink">
                   {selectedEntry.reason || 'Sin nota'}
                 </span>
               </div>
             </div>
 
             {undoError && (
-              <p role="alert" className="text-xs text-rose-300 font-medium">
+              <p role="alert" className="text-xs font-medium text-terracota">
                 {undoError}
               </p>
             )}

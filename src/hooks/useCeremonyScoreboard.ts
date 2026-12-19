@@ -27,6 +27,7 @@ const DEMO_COMPETITION: CompetitionRow = {
   status: 'active',
   min_groups: 6,
   max_groups: 10,
+  score_epoch: 0,
   created_by: null,
   created_at: '2026-12-17T18:00:00Z',
   updated_at: '2026-12-17T20:15:00Z',

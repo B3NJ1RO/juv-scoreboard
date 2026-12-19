@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CompetitionRow, GroupRow, ScoreMovementRow } from '@/types/database';
+import type {
+  CompetitionResultPublicationRow,
+  CompetitionResultRow,
+  CompetitionRow,
+  DisplayControlStateRow,
+  GroupRow,
+  ScoreMovementRow,
+} from '@/types/database';
 import {
   competitionDataService,
   isSupabaseConfigured,
@@ -7,9 +14,9 @@ import {
   type RealtimeSubscriptionStatus,
 } from '@/services/supabase';
 import {
-  DISPLAY_MOVEMENT_LIMIT,
   applyGroupRealtimeChange,
   applyMovementRealtimeChange,
+  getServerClockOffsetMs,
   resolveDisplayConnectionState,
   sortGroupsForDisplay,
   sortMovementsByRecent,
@@ -17,54 +24,49 @@ import {
   type GroupRealtimeChange,
   type MovementRealtimeChange,
 } from '@/domain/display';
-import { MOCK_GROUPS, MOCK_HISTORY } from '@/utils/mockData';
+import {
+  DEMO_COMPETITION_ID,
+  getLatestDemoCeremony,
+  readDemoCeremonyStore,
+  readDemoDisplayState,
+  readDemoScoreboardStore,
+  subscribeDemoCeremonyStorage,
+  subscribeDemoDisplayState,
+  subscribeDemoScoreboardStorage,
+  type DemoDisplayState,
+} from '@/utils';
 
-const DEMO_COMPETITION_ID = 'display-demo-competition';
 const DISPLAY_RETRY_MS = 10_000;
+const REALTIME_RELOAD_DEBOUNCE_MS = 120;
 
-const DEMO_COMPETITION: CompetitionRow = {
-  id: DEMO_COMPETITION_ID,
-  name: 'Cena de Gala Juvenil (Demo)',
-  description: 'Proyección con datos locales de demostración',
-  status: 'active',
-  min_groups: 6,
-  max_groups: 10,
-  created_by: null,
-  created_at: '2026-12-17T18:00:00Z',
-  updated_at: '2026-12-17T20:15:00Z',
-};
-
-const DEMO_GROUPS: GroupRow[] = MOCK_GROUPS.map((group, index) => ({
-  id: group.id,
-  competition_id: DEMO_COMPETITION_ID,
-  name: group.name,
-  color: group.color,
-  is_active: group.isActive,
-  display_order: group.order ?? index + 1,
-  score: group.score,
-  created_at: group.createdAt ?? '2026-12-17T18:00:00Z',
-  updated_at: group.updatedAt ?? '2026-12-17T18:00:00Z',
-}));
-
-const DEMO_MOVEMENTS: ScoreMovementRow[] = MOCK_HISTORY.map((movement) => ({
-  id: movement.id,
-  competition_id: DEMO_COMPETITION_ID,
-  group_id: movement.groupId,
-  points: movement.points,
-  operation_type: movement.operationType,
-  reason: movement.reason ?? null,
-  created_by: movement.responsibleUser,
-  undone: movement.undone,
-  undone_at: movement.undoneAt ?? null,
-  undone_by: movement.undoneBy ?? null,
-  related_movement_id: movement.relatedMovementId ?? null,
-  created_at: movement.timestamp,
-}));
+function demoDisplayStateToControl(
+  state: DemoDisplayState,
+  serverNow: string
+): DisplayControlStateRow {
+  return {
+    competition_id: state.competition_id,
+    scene: state.scene,
+    ceremony_publication_id: state.ceremony_publication_id,
+    timer_status: state.timer_status,
+    timer_duration_seconds: state.timer_duration_seconds,
+    timer_remaining_seconds: state.timer_remaining_seconds,
+    timer_ends_at: state.timer_ends_at,
+    timer_show_minutes: state.timer_show_minutes,
+    timer_sequence: state.timer_sequence,
+    timer_last_action: state.timer_last_action,
+    updated_at: state.updated_at,
+    server_now: serverNow,
+  };
+}
 
 export interface DisplayScoreboardState {
   competition: CompetitionRow | null;
   groups: GroupRow[];
   movements: ScoreMovementRow[];
+  publication: CompetitionResultPublicationRow | null;
+  results: CompetitionResultRow[];
+  displayState: DisplayControlStateRow | null;
+  clockOffsetMs: number;
   connectionState: DisplayConnectionState;
   realtimeStatus: RealtimeSubscriptionStatus;
   isLoading: boolean;
@@ -78,24 +80,51 @@ function errorMessage(error: unknown, fallback: string): string {
 
 export function useDisplayScoreboard(): DisplayScoreboardState {
   const isConfigured = isSupabaseConfigured();
+  const demoInitial = !isConfigured
+    ? {
+        store: readDemoScoreboardStore(),
+        ceremony: getLatestDemoCeremony(readDemoCeremonyStore()),
+        display: readDemoDisplayState(),
+      }
+    : null;
 
   const [competition, setCompetition] = useState<CompetitionRow | null>(() =>
-    isConfigured ? null : DEMO_COMPETITION
+    demoInitial ? demoInitial.store.competition : null
   );
   const [groups, setGroups] = useState<GroupRow[]>(() =>
-    isConfigured ? [] : sortGroupsForDisplay(DEMO_GROUPS)
+    demoInitial ? sortGroupsForDisplay(demoInitial.store.groups) : []
   );
   const [movements, setMovements] = useState<ScoreMovementRow[]>(() =>
-    isConfigured
-      ? []
-      : sortMovementsByRecent(DEMO_MOVEMENTS, DISPLAY_MOVEMENT_LIMIT)
+    demoInitial
+      ? sortMovementsByRecent(
+          demoInitial.store.movements,
+          Number.MAX_SAFE_INTEGER
+        )
+      : []
   );
+  const [publication, setPublication] =
+    useState<CompetitionResultPublicationRow | null>(
+      () => demoInitial?.ceremony.publication ?? null
+    );
+  const [results, setResults] = useState<CompetitionResultRow[]>(
+    () => demoInitial?.ceremony.results ?? []
+  );
+  const [displayState, setDisplayState] =
+    useState<DisplayControlStateRow | null>(() =>
+      demoInitial
+        ? demoDisplayStateToControl(
+            demoInitial.display,
+            new Date().toISOString()
+          )
+        : null
+    );
+  const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
   const [realtimeStatus, setRealtimeStatus] =
     useState<RealtimeSubscriptionStatus>('DISCONNECTED');
   const [isLoading, setIsLoading] = useState<boolean>(isConfigured);
   const [error, setError] = useState<string | null>(null);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<string | null>(() =>
-    isConfigured ? null : DEMO_COMPETITION.updated_at
+    demoInitial ? demoInitial.store.competition.updated_at : null
   );
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
@@ -103,6 +132,44 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
 
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
+  const reloadTimerRef = useRef<number | undefined>(undefined);
+  const competitionIdRef = useRef<string | null>(null);
+  competitionIdRef.current = competition?.id ?? null;
+
+  const loadControlState = useCallback(
+    async (competitionId: string) => {
+      if (!isConfigured) return;
+      const { data } = await competitionDataService.getDisplayControlState(
+        competitionId
+      );
+      if (!mountedRef.current) return;
+      const nowIso = new Date().toISOString();
+      if (data) {
+        setDisplayState({
+          ...data,
+          server_now: data.server_now ?? nowIso,
+        });
+        setClockOffsetMs(
+          getServerClockOffsetMs(data.server_now ?? nowIso, Date.now())
+        );
+      } else {
+        setDisplayState(null);
+      }
+    },
+    [isConfigured]
+  );
+
+  const loadCeremony = useCallback(
+    async (competitionId: string) => {
+      if (!isConfigured) return;
+      const latest =
+        await competitionDataService.getLatestPublishedResults(competitionId);
+      if (!mountedRef.current) return;
+      setPublication(latest.publication);
+      setResults(latest.results);
+    },
+    [isConfigured]
+  );
 
   const loadData = useCallback(async () => {
     if (!isConfigured) return;
@@ -112,7 +179,8 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
     }
 
     try {
-      const activeCompetition = await competitionDataService.getActiveCompetition();
+      const activeCompetition =
+        await competitionDataService.getActiveCompetition();
       if (!mountedRef.current) return;
 
       if (!activeCompetition) {
@@ -120,16 +188,16 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
         setCompetition(null);
         setGroups([]);
         setMovements([]);
+        setPublication(null);
+        setResults([]);
+        setDisplayState(null);
         setError('No hay una competencia activa para proyectar.');
         return;
       }
 
       const [loadedGroups, loadedMovements] = await Promise.all([
         competitionDataService.getGroups(activeCompetition.id),
-        competitionDataService.getScoreMovements(
-          activeCompetition.id,
-          DISPLAY_MOVEMENT_LIMIT
-        ),
+        competitionDataService.getAllScoreMovements(activeCompetition.id),
       ]);
 
       if (!mountedRef.current) return;
@@ -138,9 +206,16 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
       setCompetition(activeCompetition);
       setGroups(sortGroupsForDisplay(loadedGroups));
       setMovements(
-        sortMovementsByRecent(loadedMovements, DISPLAY_MOVEMENT_LIMIT)
+        sortMovementsByRecent(loadedMovements, Number.MAX_SAFE_INTEGER)
       );
       setError(null);
+      setLastUpdatedAt(new Date().toISOString());
+
+      await Promise.all([
+        loadCeremony(activeCompetition.id),
+        loadControlState(activeCompetition.id),
+      ]);
+      if (!mountedRef.current) return;
       setLastUpdatedAt(new Date().toISOString());
     } catch (err) {
       if (!mountedRef.current) return;
@@ -153,28 +228,55 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
         setIsLoading(false);
       }
     }
-  }, [isConfigured]);
+  }, [isConfigured, loadCeremony, loadControlState]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (reloadTimerRef.current) {
+        window.clearTimeout(reloadTimerRef.current);
+      }
     };
   }, []);
 
   useEffect(() => {
-    if (!isConfigured) {
-      setCompetition(DEMO_COMPETITION);
-      setGroups(sortGroupsForDisplay(DEMO_GROUPS));
-      setMovements(sortMovementsByRecent(DEMO_MOVEMENTS, DISPLAY_MOVEMENT_LIMIT));
-      setError(null);
-      setIsLoading(false);
-      setRealtimeStatus('DISCONNECTED');
-      setLastUpdatedAt(DEMO_COMPETITION.updated_at);
+    if (isConfigured) {
+      void loadData();
       return;
     }
 
-    void loadData();
+    const syncDemo = () => {
+      const store = readDemoScoreboardStore();
+      const ceremony = getLatestDemoCeremony(readDemoCeremonyStore());
+      const display = readDemoDisplayState();
+      if (!mountedRef.current) return;
+      setCompetition(store.competition);
+      setGroups(sortGroupsForDisplay(store.groups));
+      setMovements(
+        sortMovementsByRecent(store.movements, Number.MAX_SAFE_INTEGER)
+      );
+      setPublication(ceremony.publication);
+      setResults(ceremony.results);
+      setDisplayState(
+        demoDisplayStateToControl(display, new Date().toISOString())
+      );
+      setClockOffsetMs(0);
+      setError(null);
+      setIsLoading(false);
+      setRealtimeStatus('DISCONNECTED');
+      setLastUpdatedAt(new Date().toISOString());
+    };
+
+    syncDemo();
+    const unsubscribers = [
+      subscribeDemoScoreboardStorage(syncDemo),
+      subscribeDemoCeremonyStorage(syncDemo),
+      subscribeDemoDisplayState(syncDemo),
+    ];
+    return () => {
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    };
   }, [isConfigured, loadData]);
 
   useEffect(() => {
@@ -211,59 +313,98 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
     }
 
     const competitionId = competition.id;
-    const { unsubscribe } = realtimeService.subscribeToCompetition(competitionId, {
-      onGroupChange: (payload) => {
-        if (!mountedRef.current) return;
-        setGroups((previous) =>
-          applyGroupRealtimeChange(
-            previous,
-            payload as unknown as GroupRealtimeChange
-          )
-        );
-        setLastUpdatedAt(new Date().toISOString());
-      },
-      onMovementChange: (payload) => {
-        if (!mountedRef.current) return;
-        setMovements((previous) =>
-          applyMovementRealtimeChange(
-            previous,
-            payload as unknown as MovementRealtimeChange,
-            DISPLAY_MOVEMENT_LIMIT
-          )
-        );
-        setLastUpdatedAt(new Date().toISOString());
-      },
-      onCompetitionChange: (payload) => {
-        if (!mountedRef.current) return;
+    const schedule = (loader: () => Promise<void>) => {
+      if (!mountedRef.current) return;
+      if (reloadTimerRef.current) {
+        window.clearTimeout(reloadTimerRef.current);
+      }
+      reloadTimerRef.current = window.setTimeout(() => {
+        void loader().catch(() => {});
+      }, REALTIME_RELOAD_DEBOUNCE_MS);
+    };
 
-        if (payload.eventType === 'DELETE') {
-          setCompetition(null);
-          setGroups([]);
-          setMovements([]);
-          void loadData();
-          return;
-        }
-
-        if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-          setCompetition(payload.new as CompetitionRow);
+    const { unsubscribe } = realtimeService.subscribeToCompetition(
+      competitionId,
+      {
+        onGroupChange: (payload) => {
+          if (!mountedRef.current) return;
+          setGroups((previous) =>
+            applyGroupRealtimeChange(
+              previous,
+              payload as unknown as GroupRealtimeChange
+            )
+          );
           setLastUpdatedAt(new Date().toISOString());
-        }
-      },
-      onStatusChange: (newStatus) => {
-        if (!mountedRef.current) return;
-        setRealtimeStatus(newStatus);
+        },
+        onMovementChange: (payload) => {
+          if (!mountedRef.current) return;
+          setMovements((previous) =>
+            applyMovementRealtimeChange(
+              previous,
+              payload as unknown as MovementRealtimeChange,
+              Number.MAX_SAFE_INTEGER
+            )
+          );
+          setLastUpdatedAt(new Date().toISOString());
+        },
+        onCompetitionChange: (payload) => {
+          if (!mountedRef.current) return;
 
-        // Al recuperar la conexión, resincroniza para no perder eventos intermedios.
-        if (newStatus === 'SUBSCRIBED') {
-          void loadData();
-        }
-      },
-    });
+          if (payload.eventType === 'DELETE') {
+            setCompetition(null);
+            setGroups([]);
+            setMovements([]);
+            void loadData();
+            return;
+          }
+
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            const updated = payload.new as CompetitionRow;
+            const epochChanged =
+              (competition?.score_epoch ?? 0) !==
+              (updated.score_epoch ?? 0);
+            setCompetition(updated);
+            setLastUpdatedAt(new Date().toISOString());
+            if (epochChanged) {
+              schedule(() => loadData());
+            }
+          }
+        },
+        onResultChange: () => {
+          schedule(() => loadCeremony(competitionId));
+        },
+        onPublicationChange: () => {
+          schedule(() => loadCeremony(competitionId));
+        },
+        onDisplayStateChange: () => {
+          schedule(() => loadControlState(competitionId));
+        },
+        onStatusChange: (newStatus) => {
+          if (!mountedRef.current) return;
+          setRealtimeStatus(newStatus);
+
+          // Al recuperar la conexión, resincroniza para no perder eventos intermedios.
+          if (newStatus === 'SUBSCRIBED') {
+            void loadData();
+          }
+        },
+      }
+    );
 
     return () => {
+      if (reloadTimerRef.current) {
+        window.clearTimeout(reloadTimerRef.current);
+      }
       void unsubscribe();
     };
-  }, [competition?.id, isConfigured, loadData]);
+  }, [
+    competition?.id,
+    competition?.score_epoch,
+    isConfigured,
+    loadCeremony,
+    loadControlState,
+    loadData,
+  ]);
 
   const hasData = Boolean(competition) || groups.length > 0;
   const connectionState = resolveDisplayConnectionState({
@@ -279,6 +420,10 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
     competition,
     groups,
     movements,
+    publication,
+    results,
+    displayState,
+    clockOffsetMs,
     connectionState,
     realtimeStatus,
     isLoading,
@@ -286,3 +431,5 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
     lastUpdatedAt,
   };
 }
+
+export { DEMO_COMPETITION_ID };

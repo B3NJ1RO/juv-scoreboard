@@ -1,129 +1,132 @@
-import React, { useMemo } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { CompetitionStatus } from '@/types/database';
 import {
-  DISPLAY_FEED_LIMIT,
-  DISPLAY_MOVEMENT_LIMIT,
-  describeDisplayMovement,
   getDisplayConnectionMeta,
-  getDisplayGridLayout,
-  getDisplayMovements,
-  getLatestDisplayMovementByGroup,
-  getVisibleDisplayGroups,
+  getDisplayGroupBars,
+  resolveActiveScene,
+  resolveTimerSnapshot,
+  type DisplayTimerSnapshot,
 } from '@/domain/display';
 import { useDisplayScoreboard } from '@/hooks';
 import {
-  DisplayGroupCard,
-  DisplayMovementFeed,
-  DisplayTicker,
+  CeremonyScene,
+  DisplayGroupBarsList,
+  DisplayTimerOverlay,
   ObsHeader,
 } from '@/components/display';
 import { LoadingScreen } from '@/components/common';
-import { formatTimestamp } from '@/utils';
 
 function getCompetitionSubtitle(status: CompetitionStatus | undefined): string {
   switch (status) {
     case 'active':
-      return 'Puntuación en vivo · Etapa de competencia';
+      return 'Puntuación en vivo';
     case 'paused':
       return 'Competencia en pausa';
     case 'draft':
       return 'Preparación de la competencia';
     case 'finished':
-      return 'Competencia finalizada · Ceremonia próximamente';
+      return 'Competencia finalizada';
     default:
       return 'Proyección en vivo';
   }
 }
+
+const STOPPED_TIMER: DisplayTimerSnapshot = {
+  status: 'stopped',
+  remainingSeconds: 0,
+  showMinutes: false,
+  durationSeconds: 0,
+  sequence: 0,
+  lastAction: null,
+};
 
 export const ScoreboardDisplayPage: React.FC = () => {
   const {
     competition,
     groups,
     movements,
+    publication,
+    results,
+    displayState,
+    clockOffsetMs,
     connectionState,
     isLoading,
     error,
-    lastUpdatedAt,
   } = useDisplayScoreboard();
 
-  const visibleGroups = useMemo(
-    () => getVisibleDisplayGroups(groups),
-    [groups]
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 250);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  const scoreEpoch = competition?.score_epoch ?? 0;
+
+  const barItems = useMemo(
+    () => getDisplayGroupBars(groups, movements, scoreEpoch),
+    [groups, movements, scoreEpoch]
   );
 
-  const displayMovements = useMemo(
-    () => getDisplayMovements(movements, groups, DISPLAY_MOVEMENT_LIMIT),
-    [movements, groups]
-  );
+  const timerSnapshot = useMemo<DisplayTimerSnapshot>(() => {
+    if (!displayState) return STOPPED_TIMER;
+    return resolveTimerSnapshot(displayState, clockOffsetMs, nowMs);
+  }, [clockOffsetMs, displayState, nowMs]);
 
-  const latestMovementByGroup = useMemo(
-    () => getLatestDisplayMovementByGroup(displayMovements),
-    [displayMovements]
-  );
-
-  const feedItems = useMemo(
-    () => displayMovements.slice(0, DISPLAY_FEED_LIMIT),
-    [displayMovements]
-  );
-
-  const layout = useMemo(
-    () => getDisplayGridLayout(visibleGroups.length),
-    [visibleGroups.length]
-  );
-
+  const activeScene = resolveActiveScene(displayState, Boolean(publication));
   const connectionMeta = getDisplayConnectionMeta(connectionState);
-  const latestMovement = displayMovements[0];
-  const latestMessage = latestMovement
-    ? describeDisplayMovement(latestMovement)
-    : 'Esperando el primer movimiento de puntuación…';
-  const tickerMeta = `${connectionMeta.label} · ${
-    lastUpdatedAt
-      ? `Actualizado ${formatTimestamp(lastUpdatedAt)}`
-      : 'Actualización automática'
-  }`;
 
   return (
-    <div className="w-full h-full min-h-0 flex flex-col overflow-hidden">
+    <div className="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
       <ObsHeader
         title={competition?.name ?? 'Cena de Gala Juvenil'}
         subtitle={getCompetitionSubtitle(competition?.status)}
-        connectionLabel={connectionMeta.label}
+        connectionLabel="EN VIVO"
         connectionTone={connectionMeta.tone}
       />
 
-      <div className="flex-1 min-h-0 min-w-0 py-[clamp(0.55rem,1.1vh,1rem)] overflow-hidden">
-        {isLoading && visibleGroups.length === 0 ? (
-          <div className="h-full min-h-0 flex items-center justify-center">
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col py-[clamp(0.5rem,1vh,0.9rem)]">
+        {activeScene === 'ceremony' ? (
+          <CeremonyScene
+            key={publication?.id ?? 'ceremony-waiting'}
+            publication={publication}
+            results={results}
+            isLoading={isLoading}
+            error={error}
+          />
+        ) : isLoading && barItems.length === 0 ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center">
             <LoadingScreen
               message="Conectando proyección…"
-              submessage="Sincronizando grupos y movimientos en tiempo real"
+              submessage="Sincronizando grupos, movimientos y contador"
             />
           </div>
         ) : error && !competition ? (
-          <div className="h-full min-h-0 flex items-center justify-center">
-            <div className="max-w-xl rounded-3xl border border-rose-800/70 bg-rose-950/30 px-8 py-7 text-center space-y-2">
-              <p className="text-[clamp(1rem,1.5vw,1.35rem)] font-black text-rose-200">
+          <div className="flex min-h-0 flex-1 items-center justify-center px-4">
+            <div className="max-w-xl space-y-2 rounded-3xl border border-terracota/50 bg-terracota/10 px-6 py-6 text-center">
+              <p className="text-[clamp(1rem,1.5vw,1.35rem)] font-black text-ink">
                 Sin conexión con la competencia
               </p>
-              <p className="text-[clamp(0.65rem,0.85vw,0.85rem)] text-rose-200/80">
+              <p className="text-[clamp(0.65rem,0.85vw,0.85rem)] text-muted">
                 {error}
               </p>
-              <p className="text-[clamp(0.55rem,0.72vw,0.72rem)] text-slate-400">
+              <p className="text-[clamp(0.55rem,0.72vw,0.72rem)] text-muted/80">
                 La proyección reintentará conectarse automáticamente.
               </p>
             </div>
           </div>
-        ) : visibleGroups.length === 0 ? (
-          <div className="h-full min-h-0 flex items-center justify-center">
-            <div className="max-w-xl rounded-3xl border border-slate-800 bg-slate-900/50 px-8 py-7 text-center space-y-2">
-              <div className="mx-auto w-14 h-14 rounded-2xl border border-indigo-800/60 bg-indigo-950/50 flex items-center justify-center text-2xl">
+        ) : barItems.length === 0 ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center px-4">
+            <div className="max-w-xl space-y-2 rounded-3xl border border-line bg-surface/70 px-6 py-6 text-center">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-azulgris/40 bg-azulgris/15 text-2xl">
                 🎯
               </div>
-              <p className="text-[clamp(1rem,1.5vw,1.35rem)] font-black text-white">
+              <p className="text-[clamp(1rem,1.5vw,1.35rem)] font-black text-ink">
                 Proyección en espera
               </p>
-              <p className="text-[clamp(0.65rem,0.85vw,0.85rem)] text-slate-400">
+              <p className="text-[clamp(0.65rem,0.85vw,0.85rem)] text-muted">
                 {competition
                   ? 'No hay grupos activos para mostrar en este momento.'
                   : 'No hay una competencia activa para proyectar.'}
@@ -131,32 +134,11 @@ export const ScoreboardDisplayPage: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="h-full min-h-0 min-w-0 grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_clamp(13.5rem,22vw,24rem)] gap-[clamp(0.65rem,1.3vw,1.35rem)]">
-            <motion.section
-              layout
-              className="min-h-0 min-w-0 grid gap-[clamp(0.6rem,1.1vw,1.2rem)]"
-              style={{
-                gridTemplateColumns: `repeat(${layout.columns}, minmax(0, 1fr))`,
-                gridTemplateRows: `repeat(${layout.rows}, minmax(0, 1fr))`,
-              }}
-            >
-              <AnimatePresence mode="popLayout">
-                {visibleGroups.map((group) => (
-                  <DisplayGroupCard
-                    key={group.id}
-                    group={group}
-                    latestMovement={latestMovementByGroup.get(group.id)}
-                  />
-                ))}
-              </AnimatePresence>
-            </motion.section>
-
-            <DisplayMovementFeed items={feedItems} />
-          </div>
+          <DisplayGroupBarsList items={barItems} />
         )}
       </div>
 
-      <DisplayTicker message={latestMessage} meta={tickerMeta} />
+      <DisplayTimerOverlay snapshot={timerSnapshot} />
     </div>
   );
 };

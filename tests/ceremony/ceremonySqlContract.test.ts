@@ -60,9 +60,15 @@ describe('Contrato SQL de publicación inmutable de resultados - Etapa 7', () =>
       expect(sql).toContain('INSERT INTO public.competition_result_publications');
       expect(sql).toContain('INSERT INTO public.competition_results');
       // La publicación toma la instantánea sin tocar el puntaje de los grupos.
-      const functionBody = sql.slice(
-        sql.indexOf('FUNCTION public.admin_publish_competition_results')
+      const functionStart = sql.indexOf(
+        'FUNCTION public.admin_publish_competition_results'
       );
+      const functionEnd = sql.indexOf('END;\n$$;', functionStart);
+      const functionBody = sql.slice(
+        functionStart,
+        functionEnd > functionStart ? functionEnd : undefined
+      );
+      expect(functionBody).toContain('RETURN v_publication;');
       expect(functionBody).not.toMatch(/UPDATE\s+public\.groups/i);
       expect(functionBody).not.toMatch(/UPDATE\s+public\.competitions/i);
     });

@@ -21,27 +21,27 @@ export const LeaderboardRow: React.FC<LeaderboardRowProps> = ({
   const podiumConfig = {
     1: {
       badge: '🥇 1°',
-      border: 'border-amber-400/80 shadow-[0_0_20px_rgba(251,191,36,0.25)] bg-slate-900/90',
-      rankText: 'text-amber-400 font-black',
-      glow: 'from-amber-500/20 via-transparent to-transparent',
+      border: 'border-arena/80 shadow-[0_0_20px_rgba(193,168,125,0.25)] bg-surface/90',
+      rankText: 'text-arena font-black',
+      glow: 'from-arena/20 via-transparent to-transparent',
     },
     2: {
       badge: '🥈 2°',
-      border: 'border-slate-300/80 shadow-[0_0_15px_rgba(226,232,240,0.2)] bg-slate-900/90',
-      rankText: 'text-slate-200 font-extrabold',
-      glow: 'from-slate-400/15 via-transparent to-transparent',
+      border: 'border-azulgris/80 shadow-[0_0_15px_rgba(115,144,153,0.22)] bg-surface/90',
+      rankText: 'text-azulgris font-extrabold',
+      glow: 'from-azulgris/15 via-transparent to-transparent',
     },
     3: {
       badge: '🥉 3°',
-      border: 'border-amber-700/80 shadow-[0_0_15px_rgba(180,83,9,0.2)] bg-slate-900/90',
-      rankText: 'text-amber-600 font-extrabold',
-      glow: 'from-amber-700/15 via-transparent to-transparent',
+      border: 'border-terracota/70 shadow-[0_0_15px_rgba(184,102,90,0.22)] bg-surface/90',
+      rankText: 'text-terracota font-extrabold',
+      glow: 'from-terracota/15 via-transparent to-transparent',
     },
   }[rank] || {
     badge: `${rank}°`,
-    border: 'border-slate-800/80 bg-slate-900/60',
-    rankText: 'text-slate-400 font-bold',
-    glow: 'from-slate-800/10 via-transparent to-transparent',
+    border: 'border-line/80 bg-surface/60',
+    rankText: 'text-muted font-bold',
+    glow: 'from-pizarra/15 via-transparent to-transparent',
   };
 
   return (
@@ -71,7 +71,7 @@ export const LeaderboardRow: React.FC<LeaderboardRowProps> = ({
             {podiumConfig.badge}
           </span>
           {isTied && (
-            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-indigo-950 text-indigo-300 border border-indigo-700">
+            <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-arena/15 text-arena border border-arena/40">
               Empate
             </span>
           )}
@@ -83,11 +83,11 @@ export const LeaderboardRow: React.FC<LeaderboardRowProps> = ({
             style={{ backgroundColor: group.color }}
           />
           <div className="min-w-0">
-            <h3 className="text-lg sm:text-2xl font-black text-white tracking-wide truncate">
+            <h3 className="text-lg sm:text-2xl font-black text-ink tracking-wide truncate">
               {group.name}
             </h3>
             {/* Progress bar */}
-            <div className="w-32 sm:w-48 h-1.5 bg-slate-800 rounded-full mt-1.5 overflow-hidden">
+            <div className="w-32 sm:w-48 h-1.5 bg-surface-2 rounded-full mt-1.5 overflow-hidden">
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: `${percentage}%` }}
@@ -102,10 +102,10 @@ export const LeaderboardRow: React.FC<LeaderboardRowProps> = ({
 
       {/* Right side: Points display */}
       <div className="flex items-baseline gap-1 z-10 shrink-0 text-right">
-        <span className="text-2xl sm:text-4xl font-black tracking-tight text-white font-mono drop-shadow-md">
+        <span className="text-2xl sm:text-4xl font-black tracking-tight text-ink font-mono drop-shadow-md">
           {group.score}
         </span>
-        <span className="text-xs sm:text-sm font-semibold text-slate-400 uppercase">
+        <span className="text-xs sm:text-sm font-semibold text-muted uppercase">
           pts
         </span>
       </div>

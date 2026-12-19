@@ -155,14 +155,14 @@ export const AdminSystemPage: React.FC = () => {
     return (
       <Card className="space-y-4 max-w-2xl">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-xl font-black text-white">Diagnóstico del sistema</h2>
+          <h2 className="text-xl font-black text-ink">Diagnóstico del sistema</h2>
           <Badge variant="warning">Modo demo</Badge>
         </div>
-        <p className="text-sm text-slate-400">
+        <p className="text-sm text-muted">
           Supabase aún no está configurado, por lo que no hay conexión real que verificar.
-          Completa <code className="text-indigo-300">.env.local</code> y aplica el esquema SQL.
+          Completa <code className="text-arena">.env.local</code> y aplica el esquema SQL.
         </p>
-        <Link to="/login" className="text-indigo-400 hover:text-indigo-300 text-sm font-semibold">
+        <Link to="/login" className="text-azulgris hover:text-arena text-sm font-semibold">
           Ver instrucciones en /login →
         </Link>
       </Card>
@@ -178,15 +178,15 @@ export const AdminSystemPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-line">
         <div>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-indigo-950 text-indigo-300 border border-indigo-800">
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-arena/15 text-arena border border-arena/40">
             Sistema
           </span>
-          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-white mt-1">
+          <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-ink mt-1">
             Diagnóstico Supabase
           </h2>
-          <p className="text-xs sm:text-sm text-slate-400">
+          <p className="text-xs sm:text-sm text-muted">
             Verificación en vivo de entorno, sesión, RLS, datos semilla y Realtime.
           </p>
         </div>
@@ -198,35 +198,35 @@ export const AdminSystemPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400">1. Entorno</span>
+            <span className="text-xs font-bold text-muted">1. Entorno</span>
             <Badge variant={environmentOk ? 'success' : 'danger'}>
               {environmentOk ? 'OK' : 'Falta'}
             </Badge>
           </div>
-          <p className="text-sm font-semibold text-white">Variables de entorno</p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-sm font-semibold text-ink">Variables de entorno</p>
+          <p className="text-[11px] text-muted/80">
             {environmentOk ? 'VITE_SUPABASE_URL y ANON_KEY definidas' : 'Revisa .env.local'}
           </p>
         </Card>
 
         <Card className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400">2. Sesión Auth</span>
+            <span className="text-xs font-bold text-muted">2. Sesión Auth</span>
             <Badge variant={sessionOk ? 'success' : 'danger'}>{sessionOk ? 'OK' : 'Sin sesión'}</Badge>
           </div>
-          <p className="text-sm font-semibold text-white truncate">{user?.email ?? '—'}</p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-sm font-semibold text-ink truncate">{user?.email ?? '—'}</p>
+          <p className="text-[11px] text-muted/80">
             {sessionOk ? 'Token de Supabase Auth activo' : 'Inicia sesión en /login'}
           </p>
         </Card>
 
         <Card className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400">3. Perfil / Rol</span>
+            <span className="text-xs font-bold text-muted">3. Perfil / Rol</span>
             <Badge variant={profileOk ? 'success' : 'danger'}>{profileOk ? 'OK' : 'Falta'}</Badge>
           </div>
-          <p className="text-sm font-semibold text-white">Rol real: {role}</p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-sm font-semibold text-ink">Rol real: {role}</p>
+          <p className="text-[11px] text-muted/80">
             {profileOk
               ? `Perfil ${profile?.is_active ? 'activo' : 'inactivo'}`
               : 'Aplica schema.sql y crea el usuario después'}
@@ -235,38 +235,38 @@ export const AdminSystemPage: React.FC = () => {
 
         <Card className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400">4. Datos / RLS</span>
+            <span className="text-xs font-bold text-muted">4. Datos / RLS</span>
             <Badge variant={dataOk ? 'success' : state.readError ? 'danger' : 'warning'}>
               {dataOk ? 'OK' : state.readError ? 'Error' : 'Parcial'}
             </Badge>
           </div>
-          <p className="text-sm font-semibold text-white truncate">
+          <p className="text-sm font-semibold text-ink truncate">
             {state.competition ? state.competition.name : 'Sin competencia activa'}
           </p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-muted/80">
             {state.groupCount} grupos detectados (mín. 6)
           </p>
         </Card>
 
         <Card className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400">5. Realtime</span>
+            <span className="text-xs font-bold text-muted">5. Realtime</span>
             <Badge variant={realtimeOk ? 'success' : 'warning'}>
               {state.realtimeStatus}
             </Badge>
           </div>
-          <p className="text-sm font-semibold text-white">Canal WebSocket</p>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-sm font-semibold text-ink">Canal WebSocket</p>
+          <p className="text-[11px] text-muted/80">
             Eventos recibidos: {state.realtimeEvents}
           </p>
         </Card>
       </div>
 
       {state.readError && (
-        <div className="p-4 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 text-xs space-y-1">
+        <div className="p-4 rounded-xl bg-terracota/15 border border-terracota/50 text-terracota text-xs space-y-1">
           <p className="font-bold">Error de lectura (RLS / esquema):</p>
           <p className="font-mono">{state.readError}</p>
-          <p className="text-rose-300/80">
+          <p className="text-terracota/80">
             Verifica que ejecutaste <code>supabase/schema.sql</code> y <code>supabase/seed.sql</code>,
             y que el usuario tiene un perfil en <code>profiles</code>.
           </p>
@@ -274,7 +274,7 @@ export const AdminSystemPage: React.FC = () => {
       )}
 
       {!state.readError && state.competition && state.groupCount === 0 && (
-        <div className="p-4 rounded-xl bg-amber-950/60 border border-amber-800 text-amber-200 text-xs">
+        <div className="p-4 rounded-xl bg-arena/10/60 border border-arena/50 text-arena text-xs">
           La competencia existe pero no hay grupos. Ejecuta <code>supabase/seed.sql</code> o crea
           grupos desde la administración.
         </div>
@@ -282,32 +282,32 @@ export const AdminSystemPage: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card className="space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-            <h3 className="font-bold text-white">Permisos efectivos del rol</h3>
+          <div className="flex items-center justify-between pb-3 border-b border-line">
+            <h3 className="font-bold text-ink">Permisos efectivos del rol</h3>
             <Badge variant={allOk ? 'success' : 'info'}>{role}</Badge>
           </div>
           <ul className="space-y-2">
             {PERMISSION_LABELS.map(({ key, label }) => (
               <li
                 key={key}
-                className="flex items-center justify-between p-2.5 rounded-lg bg-slate-950/60 border border-slate-800 text-xs"
+                className="flex items-center justify-between p-2.5 rounded-lg bg-bg/60 border border-line text-xs"
               >
-                <span className="text-slate-300">{label}</span>
+                <span className="text-ink/90">{label}</span>
                 <Badge variant={permissions[key] ? 'success' : 'default'}>
                   {permissions[key] ? 'Permitido' : 'Denegado'}
                 </Badge>
               </li>
             ))}
           </ul>
-          <p className="text-[11px] text-slate-500">
+          <p className="text-[11px] text-muted/80">
             Los permisos mostrados son informativos. La autorización real la impone PostgreSQL
             mediante RLS y triggers.
           </p>
         </Card>
 
         <Card className="space-y-4">
-          <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-            <h3 className="font-bold text-white">Estado de la verificación</h3>
+          <div className="flex items-center justify-between pb-3 border-b border-line">
+            <h3 className="font-bold text-ink">Estado de la verificación</h3>
             <Badge variant={allOk ? 'success' : 'warning'}>
               {allOk ? 'Todo listo' : 'Revisar pendientes'}
             </Badge>
@@ -319,7 +319,7 @@ export const AdminSystemPage: React.FC = () => {
               submessage="Consultando Auth, tablas RLS y Realtime"
             />
           ) : (
-            <ul className="space-y-2 text-xs text-slate-300">
+            <ul className="space-y-2 text-xs text-ink/90">
               <li className="flex justify-between gap-3">
                 <span>Variables de entorno</span>
                 <Badge variant={environmentOk ? 'success' : 'danger'}>
@@ -353,10 +353,10 @@ export const AdminSystemPage: React.FC = () => {
             </ul>
           )}
 
-          <div className="pt-3 border-t border-slate-800 text-[11px] text-slate-500 space-y-1">
+          <div className="pt-3 border-t border-line text-[11px] text-muted/80 space-y-1">
             <p>
               Última comprobación:{' '}
-              <span className="font-mono text-slate-400">
+              <span className="font-mono text-muted">
                 {state.lastCheckedAt ?? '—'}
               </span>
             </p>

@@ -58,23 +58,23 @@ export const LoginPage: React.FC = () => {
 
   if (!isConfigured) {
     return (
-      <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-bg text-ink flex items-center justify-center p-6">
         <Card className="max-w-xl w-full space-y-5">
           <div className="flex items-center justify-between gap-3">
-            <h1 className="text-xl font-black text-white">Supabase no está configurado</h1>
+            <h1 className="text-xl font-black text-ink">Supabase no está configurado</h1>
             <Badge variant="warning">Modo demo</Badge>
           </div>
-          <p className="text-sm text-slate-400">
+          <p className="text-sm text-muted">
             La aplicación sigue funcionando con datos ficticios. Para activar autenticación y base
             de datos real, pega tus credenciales en el archivo{' '}
-            <code className="text-indigo-300 bg-slate-800 px-1.5 py-0.5 rounded">.env.local</code>{' '}
+            <code className="text-arena bg-surface-2 px-1.5 py-0.5 rounded">.env.local</code>{' '}
             en la raíz del proyecto:
           </p>
-          <pre className="text-xs bg-slate-950 border border-slate-800 rounded-xl p-4 overflow-x-auto text-slate-300">
+          <pre className="text-xs bg-bg border border-line rounded-xl p-4 overflow-x-auto text-ink/90">
 {`VITE_SUPABASE_URL=https://tu-proyecto.supabase.co
 VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key`}
           </pre>
-          <ul className="text-xs text-slate-400 list-disc pl-5 space-y-1.5">
+          <ul className="text-xs text-muted list-disc pl-5 space-y-1.5">
             <li>Usa solo la clave pública (<code>anon</code> / <code>publishable</code>).</li>
             <li>Nunca pegues la <code>service_role</code> ni la Database Password.</li>
             <li>Reinicia <code>npm run dev</code> después de guardar.</li>
@@ -94,16 +94,16 @@ VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key`}
   }
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
+    <div className="min-h-screen bg-bg text-ink flex items-center justify-center p-6">
       <Card className="max-w-md w-full space-y-6">
         <div className="space-y-1.5 text-center">
-          <div className="w-10 h-10 mx-auto rounded-xl bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 p-0.5 shadow-md">
-            <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center text-base">
+          <div className="w-10 h-10 mx-auto rounded-xl bg-gradient-to-tr from-arena via-salvia to-azulgris p-0.5 shadow-md">
+            <div className="w-full h-full bg-bg rounded-[10px] flex items-center justify-center text-base">
               ⚡
             </div>
           </div>
-          <h1 className="text-2xl font-black tracking-tight text-white">Scoreboard Juvenil</h1>
-          <p className="text-xs text-slate-400">
+          <h1 className="text-2xl font-black tracking-tight text-ink">Scoreboard Juvenil</h1>
+          <p className="text-xs text-muted">
             Inicia sesión con un usuario autorizado de Supabase Auth.
           </p>
         </div>
@@ -111,7 +111,7 @@ VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key`}
         {error && (
           <div
             role="alert"
-            className="p-3 rounded-xl bg-rose-950/70 border border-rose-800 text-rose-200 text-xs font-medium"
+            className="p-3 rounded-xl bg-terracota/15 border border-terracota/50 text-terracota text-xs font-medium"
           >
             {error}
           </div>
@@ -119,7 +119,7 @@ VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key`}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="login-email" className="block text-xs font-semibold text-slate-400 mb-1.5">
+            <label htmlFor="login-email" className="block text-xs font-semibold text-muted mb-1.5">
               Correo electrónico
             </label>
             <input
@@ -130,12 +130,12 @@ VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key`}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="usuario@ejemplo.com"
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              className="w-full bg-bg border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted/60 focus:outline-none focus:ring-1 focus:ring-arena"
             />
           </div>
 
           <div>
-            <label htmlFor="login-password" className="block text-xs font-semibold text-slate-400 mb-1.5">
+            <label htmlFor="login-password" className="block text-xs font-semibold text-muted mb-1.5">
               Contraseña
             </label>
             <input
@@ -146,7 +146,7 @@ VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key`}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+              className="w-full bg-bg border border-line rounded-lg px-3 py-2 text-sm text-ink placeholder:text-muted/60 focus:outline-none focus:ring-1 focus:ring-arena"
             />
           </div>
 
@@ -159,9 +159,9 @@ VITE_SUPABASE_ANON_KEY=tu_anon_o_publishable_key`}
           </Button>
         </form>
 
-        <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
-          <span className="text-slate-500">Las contraseñas se validan en Supabase Auth.</span>
-          <Link to="/" className="text-indigo-400 hover:text-indigo-300 font-semibold">
+        <div className="pt-2 border-t border-line flex items-center justify-between text-xs">
+          <span className="text-muted/80">Las contraseñas se validan en Supabase Auth.</span>
+          <Link to="/" className="text-azulgris hover:text-arena font-semibold">
             Inicio
           </Link>
         </div>

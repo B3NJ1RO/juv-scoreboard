@@ -22,10 +22,10 @@ export const ScoreBadge: React.FC<ScoreBadgeProps> = ({
   };
 
   const colorStyles = isPositive
-    ? 'bg-emerald-950/80 text-emerald-400 border-emerald-800/80 shadow-[0_0_10px_rgba(16,185,129,0.2)]'
+    ? 'bg-salvia/20 text-salvia border-salvia/50'
     : isNeutral
-    ? 'bg-slate-800 text-slate-300 border-slate-700'
-    : 'bg-rose-950/80 text-rose-400 border-rose-800/80 shadow-[0_0_10px_rgba(244,63,94,0.2)]';
+    ? 'bg-surface-2 text-muted border-line'
+    : 'bg-terracota/20 text-terracota border-terracota/50';
 
   return (
     <span
