@@ -38,6 +38,9 @@ import {
 
 const DISPLAY_RETRY_MS = 10_000;
 const REALTIME_RELOAD_DEBOUNCE_MS = 120;
+// Polling de respaldo para competition_display_state (escena, contador, ceremonia)
+// por si Realtime no propaga la tabla nueva o hay desconexiones intermitentes.
+const DISPLAY_STATE_POLL_INTERVAL_MS = 2_000;
 
 function demoDisplayStateToControl(
   state: DemoDisplayState,
@@ -405,6 +408,26 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
     loadControlState,
     loadData,
   ]);
+
+  // Polling de respaldo para el estado de proyección (contador, escena, ceremonia)
+  // por si Realtime no entrega cambios en competition_display_state.
+  useEffect(() => {
+    if (!isConfigured || !competition?.id) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled) return;
+      await loadControlState(competition.id);
+      if (!cancelled) {
+        setTimeout(poll, DISPLAY_STATE_POLL_INTERVAL_MS);
+      }
+    };
+
+    poll();
+    return () => {
+      cancelled = true;
+    };
+  }, [isConfigured, competition?.id, loadControlState]);
 
   const hasData = Boolean(competition) || groups.length > 0;
   const connectionState = resolveDisplayConnectionState({

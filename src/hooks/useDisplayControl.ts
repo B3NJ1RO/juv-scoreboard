@@ -66,6 +66,8 @@ export interface DisplayControlState {
 const DEMO_COMPETITION_ID = DEFAULT_DEMO_COMPETITION.id;
 const MAX_TIMER_MINUTES = 999;
 const MAX_TIMER_SECONDS = 59;
+// Polling de respaldo para competition_display_state por si Realtime no propaga.
+const DISPLAY_STATE_POLL_INTERVAL_MS = 2_000;
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
@@ -324,6 +326,25 @@ export function useDisplayControl(): DisplayControlState {
     loadControlState,
     loadLatestPublication,
   ]);
+
+  // Polling de respaldo para el estado de proyección (contador, escena, ceremonia)
+  useEffect(() => {
+    if (!isConfigured || !competition?.id) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      if (cancelled) return;
+      await loadControlState(competition.id);
+      if (!cancelled) {
+        setTimeout(poll, DISPLAY_STATE_POLL_INTERVAL_MS);
+      }
+    };
+
+    poll();
+    return () => {
+      cancelled = true;
+    };
+  }, [isConfigured, competition?.id, loadControlState]);
 
   useEffect(() => {
     const interval = window.setInterval(() => {
