@@ -3,6 +3,9 @@ node_modules/
 .pnp
 .pnp.js
 
+# Supabase CLI
+supabase/.temp/
+
 # Production build files
 dist/
 dist-ssr/
