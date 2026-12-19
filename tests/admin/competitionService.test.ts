@@ -114,4 +114,139 @@ describe('CompetitionDataService - RPC administrativas', () => {
     expect(result.success).toBe(false);
     expect(result.error).toBeNull();
   });
+
+  it('publica resultados invocando admin_publish_competition_results con control de versión', async () => {
+    const publication = {
+      id: 'pub-2',
+      competition_id: 'comp-1',
+      publication_number: 2,
+      results_count: 6,
+      published_by: 'admin-1',
+      published_at: '2026-12-19T21:00:00Z',
+      created_at: '2026-12-19T21:00:00Z',
+    };
+    rpcMock.mockResolvedValue({ data: publication, error: null });
+
+    const result = await competitionDataService.publishCompetitionResults({
+      competitionId: 'comp-1',
+      expectedPublications: 1,
+    });
+
+    expect(rpcMock).toHaveBeenCalledWith(
+      'admin_publish_competition_results',
+      {
+        p_competition_id: 'comp-1',
+        p_expected_publications: 1,
+      }
+    );
+    expect(result).toEqual({ data: publication, error: null });
+  });
+
+  it('propaga el rechazo de doble publicación accidental desde la RPC', async () => {
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: {
+        message:
+          'La clasificación ya fue publicada o el historial cambió. Actualiza los datos antes de volver a publicar.',
+      },
+    });
+
+    const result = await competitionDataService.publishCompetitionResults({
+      competitionId: 'comp-1',
+      expectedPublications: 0,
+    });
+
+    expect(result.data).toBeNull();
+    expect(result.error?.message).toContain('ya fue publicada');
+  });
+
+  it('carga la última publicación y sus resultados inmutables', async () => {
+    const publication = {
+      id: 'pub-2',
+      competition_id: 'comp-1',
+      publication_number: 2,
+      results_count: 2,
+      published_by: 'admin-1',
+      published_at: '2026-12-19T21:00:00Z',
+      created_at: '2026-12-19T21:00:00Z',
+    };
+    const results = [
+      { id: 'res-1', publication_id: 'pub-2', rank: 1 },
+      { id: 'res-2', publication_id: 'pub-2', rank: 2 },
+    ];
+
+    const makeQuery = (response: { data: unknown; error: null }) => {
+      const query = {
+        select: vi.fn(),
+        eq: vi.fn(),
+        order: vi.fn(),
+        limit: vi.fn(),
+        then: (
+          resolve: (value: { data: unknown; error: null }) => unknown,
+          reject?: (reason: unknown) => unknown
+        ) => Promise.resolve(response).then(resolve, reject),
+      };
+      query.select.mockReturnValue(query);
+      query.eq.mockReturnValue(query);
+      query.order.mockReturnValue(query);
+      query.limit.mockReturnValue(query);
+      return query;
+    };
+
+    const publicationsQuery = makeQuery({ data: [publication], error: null });
+    const resultsQuery = makeQuery({ data: results, error: null });
+
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'competition_result_publications') return publicationsQuery;
+      if (table === 'competition_results') return resultsQuery;
+      throw new Error(`Tabla no esperada: ${table}`);
+    });
+
+    const latest = await competitionDataService.getLatestPublishedResults('comp-1');
+
+    expect(fromMock).toHaveBeenNthCalledWith(
+      1,
+      'competition_result_publications'
+    );
+    expect(publicationsQuery.eq).toHaveBeenCalledWith('competition_id', 'comp-1');
+    expect(publicationsQuery.order).toHaveBeenCalledWith('publication_number', {
+      ascending: false,
+    });
+    expect(publicationsQuery.limit).toHaveBeenCalledWith(1);
+    expect(fromMock).toHaveBeenNthCalledWith(2, 'competition_results');
+    expect(resultsQuery.eq).toHaveBeenCalledWith('competition_id', 'comp-1');
+    expect(resultsQuery.eq).toHaveBeenCalledWith('publication_id', 'pub-2');
+    expect(resultsQuery.order).toHaveBeenCalledWith('rank', { ascending: true });
+    expect(latest).toEqual({ publication, results });
+  });
+
+  it('devuelve vacío sin consultar resultados si no hay publicaciones', async () => {
+    const makeQuery = (response: { data: unknown; error: null }) => {
+      const query = {
+        select: vi.fn(),
+        eq: vi.fn(),
+        order: vi.fn(),
+        limit: vi.fn(),
+        then: (
+          resolve: (value: { data: unknown; error: null }) => unknown,
+          reject?: (reason: unknown) => unknown
+        ) => Promise.resolve(response).then(resolve, reject),
+      };
+      query.select.mockReturnValue(query);
+      query.eq.mockReturnValue(query);
+      query.order.mockReturnValue(query);
+      query.limit.mockReturnValue(query);
+      return query;
+    };
+
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'competition_result_publications') {
+        return makeQuery({ data: [], error: null });
+      }
+      throw new Error(`No debe consultar ${table} sin publicación vigente`);
+    });
+
+    const latest = await competitionDataService.getLatestPublishedResults('comp-1');
+    expect(latest).toEqual({ publication: null, results: [] });
+  });
 });

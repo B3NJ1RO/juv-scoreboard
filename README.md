@@ -23,7 +23,7 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
   - `/admin`: Consola operativa con control de roles y auditoría.
   - `/display`: Interfaz de proyección limpia, de alto contraste y animada.
 - **Roles Fijos**: Superadmin, Admin, Helper y Observer.
-- **Ceremonia de Premiación**: Modo de podio y revelación interactiva.
+- **Ceremonia de Premiación**: Publicación oficial inmutable de resultados, historial de versiones y revelación progresiva 3° → 2° → 1° conectada a Supabase Realtime.
 - **Soporte de Empates**: Reconocimiento dinámico de posiciones compartidas.
 
 ---
@@ -65,9 +65,10 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
    - Consola Administrativa (Control de Puntos): `http://localhost:3000/admin`
    - Auditoría e Historial Administrativo: `http://localhost:3000/admin/history`
    - Configuración de Grupos: `http://localhost:3000/admin/settings`
+   - Publicación de Resultados y Ceremonia: `http://localhost:3000/admin/ceremony`
    - Diagnóstico del sistema: `http://localhost:3000/admin/status`
    - Pantalla de Proyección (OBS Studio): `http://localhost:3000/display`
-   - Modo Ceremonia de Premiación: `http://localhost:3000/display/ceremony`
+   - Ceremonia de Premiación (OBS Studio): `http://localhost:3000/display/ceremony`
 
    Sin Supabase configurado, la aplicación funciona en **modo demo** con datos ficticios.
 
@@ -100,7 +101,7 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
    ```
    Nunca pegues la `service_role`, `sb_secret_...` ni la Database Password en el frontend ni en el chat.
 3. En **SQL Editor** de Supabase ejecuta primero `supabase/schema.sql` y luego `supabase/seed.sql` (crea la competencia activa "Cena de Gala Juvenil" y 6 grupos en cero).
-   - Si ya aplicaste el esquema de la Etapa 4, ejecuta las migraciones pendientes en orden: `supabase/migrations/20261218000004_api_grants.sql` y `supabase/migrations/20261218000005_admin_scoring_rpc.sql`.
+   - Si ya aplicaste el esquema de una etapa anterior, ejecuta las migraciones pendientes en orden: `supabase/migrations/20261218000004_api_grants.sql`, `supabase/migrations/20261218000005_admin_scoring_rpc.sql` y `supabase/migrations/20261219000006_competition_results_publication.sql`.
 4. En **Authentication → URL Configuration** define:
    - Site URL: `http://localhost:3000`
    - Redirect URLs: `http://localhost:3000/**`
@@ -133,3 +134,4 @@ Sistema modular de puntuación en tiempo real para eventos y competencias juveni
 - [x] **Etapa 4**: Integración de backend con Supabase (PostgreSQL, Auth y Realtime), 5 tablas relacionales con RLS y 4 roles fijos (Superadmin, Admin, Helper, Observer), protección contra escalación de privilegios, triggers de sincronización atómica, login (`/login`), protección de `/admin`, diagnóstico (`/admin/status`), seed de competencia y grupos, verificación automatizada (`npm run verify:supabase`) y documentación de base de datos y seguridad.
 - [x] **Etapa 5**: Panel administrativo conectado a Supabase: gestión real de grupos, puntuación individual/global con cantidades personalizadas y nota opcional, historial con operador, Realtime y reversión segura mediante RPC transaccionales con validación de rol y concurrencia en PostgreSQL.
 - [x] **Etapa 6**: Pantalla pública de proyección para OBS Studio (`/display`) conectada a Supabase Realtime: diseño 16:9 sin controles ni scroll accidental, tarjetas por grupo con nombre/color personalizados y último movimiento sin revelar totales finales, feed de movimientos recientes, cuadrícula adaptativa para 6–10 grupos, estados de conexión y modo demo local.
+- [x] **Etapa 7**: Resultados oficiales y ceremonia de premiación: cálculo definitivo con empates (ranking de competencia 1-2-2-4), publicación inmutable con control optimista contra doble envío, historial de versiones, RPC transaccional `admin_publish_competition_results`, panel `/admin/ceremony` y ceremonia pública `/display/ceremony` con secuencia animada 3° → 2° → 1° conectada por Realtime. La competencia sigue recibiendo puntuaciones después de publicar sin alterar la copia oficial.

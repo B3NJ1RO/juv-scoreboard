@@ -44,7 +44,9 @@ juv-scoreboard/
 ├── src/
 │   ├── domain/             # Lógica central pura de negocio (independiente de la UI)
 │   │   ├── group/          # Validadores y reglas de configuración de grupos
-│   │   └── scoring/        # Motor de cálculo, empates, ranking y protocolo de reversión
+│   │   ├── scoring/        # Motor de cálculo, empates, ranking y protocolo de reversión
+│   │   ├── display/        # Selectores y actualizaciones Realtime para /display
+│   │   └── ceremony/       # Clasificación definitiva, podio, secuencia 3°→1° e instantáneas inmutables
 │   ├── components/         # Componentes de UI reutilizables
 │   │   ├── common/         # Componentes transversales (Button, Card, Badge, Modal, etc.)
 │   │   ├── admin/          # Componentes específicos de la consola administrativa
@@ -53,7 +55,7 @@ juv-scoreboard/
 │   │   ├── AdminLayout.tsx # Layout administrativo con barra de herramientas y estado
 │   │   └── DisplayLayout.tsx # Layout de proyección inmersivo y sin distracciones
 │   ├── pages/              # Vistas de la aplicación asociadas a rutas
-│   │   ├── admin/          # Subvistas administrativas (Dashboard, History, Settings)
+│   │   ├── admin/          # Subvistas administrativas (Dashboard, History, Settings, Ceremony)
 │   │   ├── display/        # Subvistas de proyección (Scoreboard, Ceremony)
 │   │   ├── HomePage.tsx    # Portal de acceso / navegación principal
 │   │   └── NotFoundPage.tsx# Manejo de error 404
@@ -93,13 +95,14 @@ La aplicación aísla sus dos contextos mediante layouts dedicados completamente
     - `/admin` (`AdminDashboardPage`): indicadores operativos, tarjetas de grupos activos (`GroupCardAdmin`) con ±10/±50/±100 y cantidad personalizada, acciones globales (`BulkActionPanel` con cantidad libre y nota opcional), historial reciente (`HistoryFeedAdmin`) y confirmación de reversión.
     - `/admin/history` (`AdminHistoryPage`): tabla cronológica real con filtro por grupo, operador, tipo, nota opcional y reversión segura.
     - `/admin/settings` (`AdminSettingsPage`): creación, edición de nombre/color, activación/desactivación y eliminación de grupos con validación 6–10 e integridad de historial.
-  - Estado y acciones centralizados en `useAdminScoreboard`, que combina carga inicial, Realtime, recarga tras mutaciones, bloqueo de envíos duplicados y fallback local en modo demo.
+    - `/admin/ceremony` (`AdminCeremonyPage`): vista previa de clasificación con empates, publicación oficial con confirmación y control optimista, última publicación inmutable e historial de versiones. Solo `Superadmin` y `Admin` pueden publicar.
+  - Estado y acciones centralizados en `useAdminScoreboard` y `useAdminCeremony`, que combinan carga inicial, Realtime, recarga tras mutaciones, bloqueo de envíos duplicados y fallback local en modo demo.
 - **Rutas de Proyección (`/display`)**:
   - `DisplayLayout`: Lienzo inmersivo oscuro fijo al viewport (`fixed inset-0`) con `overflow-hidden` y sin barras, menús ni controles administrativos; evita desplazamientos accidentales en OBS.
   - Subsecciones de proyección:
     - `/display` (`ScoreboardDisplayPage`): Proyección pública conectada a Supabase Realtime mediante `useDisplayScoreboard` (competencia activa, grupos y movimientos). Muestra tarjetas por grupo con nombre y color personalizados, iniciales y último movimiento (sin totales acumulados ni ranking), panel con los últimos 5 movimientos activos y cintillo inferior con la última actividad. La cuadrícula es adaptativa para 6–10 grupos (3×2, 4×2 o 5×2) con tipografía escalable y animaciones de Framer Motion; sin Supabase configurado usa un modo demo local.
-    - `/display/ceremony` (`CeremonyDisplayPage`): Podio festivo de 3 niveles (Oro, Plata, Bronce) para la gran final (aún con datos ficticios, fuera del alcance de la Etapa 6).
-    - Componentes de soporte para OBS: `ObsHeader` (título del evento, reloj y estado real de conexión), `DisplayGroupCard` (tarjeta de grupo), `DisplayMovementFeed` (historial reciente en vivo) y `DisplayTicker` (cintillo inferior con último movimiento).
+    - `/display/ceremony` (`CeremonyDisplayPage`): ceremonia pública conectada a publicaciones oficiales mediante `useCeremonyScoreboard`. Sin publicación autorizada muestra una pantalla de espera sin revelar posiciones ni puntajes. Con publicación, reproduce la secuencia animada 3.er puesto → 2.º puesto → 1.er puesto con Framer Motion, podio festivo con tarjetas por color de grupo, destacado de campeón y soporte de empates (varios grupos comparten puesto y se omiten posiciones vacías). Se actualiza por Realtime al publicar una nueva versión y permite repetir la secuencia al concluir.
+    - Componentes de soporte para OBS: `ObsHeader` (título del evento, reloj y estado real de conexión), `DisplayGroupCard` (tarjeta de grupo), `DisplayMovementFeed` (historial reciente en vivo) y `DisplayTicker` (cintillo inferior con último movimiento). La ceremonia construye sus piezas de podio en `CeremonyDisplayPage` a partir de los selectores puros de `src/domain/ceremony/`.
 
 ---
 

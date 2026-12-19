@@ -16,6 +16,20 @@ export function formatTimestamp(isoString: string): string {
   }
 }
 
+export function formatDateTime(isoString: string): string {
+  try {
+    const date = new Date(isoString);
+    return date.toLocaleString([], {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return isoString;
+  }
+}
+
 export function resolveOperatorName(
   userId: string | null,
   profiles: ProfileRow[]

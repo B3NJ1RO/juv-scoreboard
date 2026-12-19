@@ -1,7 +1,17 @@
 # Estado del Proyecto - Scoreboard Juvenil
 
 - **Stack**: React 19, TypeScript estricto, Vite 6, Tailwind v4, React Router v7, Framer Motion, Supabase JS v2 y Vitest (alias `@/*`).
-- **Rutas**: `/` (portal), `/login`, `/admin` (control de puntos), `/admin/history`, `/admin/settings`, `/admin/status` (protegidas cuando Supabase está configurado), `/display` (proyección pública conectada a Supabase) y `/display/ceremony` (proyección pública aún con datos ficticios).
+- **Rutas**: `/` (portal), `/login`, `/admin` (control de puntos), `/admin/history`, `/admin/settings`, `/admin/status`, `/admin/ceremony` (todas administrativas protegidas cuando Supabase está configurado), `/display` (proyección pública conectada a Supabase) y `/display/ceremony` (ceremonia pública con resultados oficiales publicados).
+- **Etapa 7 completada — Resultados oficiales y ceremonia de premiación**:
+  - `/admin/ceremony` (`AdminCeremonyPage`): muestra la vista previa de la clasificación actual (sin publicar), la última publicación oficial, el historial de versiones y el botón de publicación con confirmación explícita.
+  - Publicación solo para `Superadmin` y `Admin` mediante la RPC transaccional `admin_publish_competition_results`, que toma una instantánea consistente de los grupos activos, calcula el ranking de competencia `RANK()` (empates `1-2-2-4` / `1-1-3`) y guarda una copia inmutable con nombres, colores, puntajes, puesto, bandera de empate y grupos empatados.
+  - Protección contra doble publicación accidental: bloqueo de la competencia con `FOR UPDATE`, control optimista `p_expected_publications` y bloqueo de envíos duplicados en el cliente; si dos operadores publican a la vez, solo una transacción se confirma.
+  - Historial en `competition_result_publications` con una fila por versión; `competition_results` referencia `publication_id` y conserva las instantáneas anteriores. Los triggers de inmutabilidad impiden `UPDATE`/`DELETE` sobre resultados y publicaciones ya emitidas.
+  - La competencia permanece en su estado actual (`active`) y puede seguir recibiendo puntuaciones después de publicar; esas puntuaciones actualizan `groups.score` pero no alteran los resultados publicados. Una nueva publicación crea una nueva versión.
+  - `/display/ceremony` (`CeremonyDisplayPage`): no revela nada si no existe una publicación oficial; cuando existe, muestra una secuencia animada **3.er puesto → 2.º puesto → 1.er puesto** con Framer Motion, tarjetas festivas por color de grupo, podio destacado para el campeón y soporte de empates (varios grupos en la misma posición, omitiendo posiciones vacías). Se actualiza por Realtime al publicar una nueva versión y permite repetir la secuencia al finalizar.
+  - `useCeremonyScoreboard` y `useAdminCeremony`: carga de última publicación, resultados e historial, suscripción Realtime, reintentos, estados de carga/error y modo demo local con persistencia en `localStorage` para probar el flujo completo sin Supabase.
+  - Migración `supabase/migrations/20261219000006_competition_results_publication.sql` y `supabase/schema.sql` sincronizados con RLS/GRANT de lectura pública de resultados y metadatos de publicación, escrituras solo vía RPC y `REVOKE` de DML directo.
+  - Pruebas añadidas para ranking/empates, secuencia de revelación, inmutabilidad de instantáneas, versiones posteriores, contrato SQL y servicio de publicación/consulta.
 - **Etapa 6 completada — Pantalla de proyección OBS conectada**:
   - `/display`: pantalla pública 16:9 sin controles administrativos ni barras de navegación, con viewport fijo y sin desplazamiento accidental; ocupa exactamente el espacio de la fuente de OBS.
   - Tarjetas visuales por grupo con nombre, color personalizado, iniciales, último movimiento (puntos, nota y hora) y animaciones suaves; no muestra totales acumulados ni ranking durante la competencia.
@@ -19,11 +29,11 @@
   - Indicadores del panel orientados a operación (grupos activos, movimientos, rol y sincronización); no se destacan totales globales ni líderes durante la competencia.
   - Permisos aplicados en UI y en servidor: Helper registra puntos sin deshacer/gestionar; Admin/Superadmin gestionan grupos y revierten; Observer solo consulta.
   - Operaciones críticas mediante RPC SQL transaccionales en `20261218000005_admin_scoring_rpc.sql`, con validación de perfil activo/rol, bloqueos de concurrencia, doble reversión atómica, bulk transaccional y DML directo revocado sobre `groups` y `score_movements`.
-- **Backend Supabase (Etapas 4 y 5)**:
-  - 5 tablas relacionales, RLS, 4 roles fijos, protección contra escalación de privilegios, triggers de perfil y sincronización atómica de puntajes.
-  - Migraciones `20261217000001` a `20261218000005`, esquema consolidado `supabase/schema.sql` y seed idempotente.
-  - Realtime sobre competencias, grupos, movimientos y resultados.
+- **Backend Supabase (Etapas 4 a 7)**:
+  - 6 tablas relacionales (`profiles`, `competitions`, `groups`, `score_movements`, `competition_result_publications`, `competition_results`), RLS, 4 roles fijos, protección contra escalación de privilegios, triggers de perfil, sincronización atómica de puntajes e inmutabilidad de resultados publicados.
+  - Migraciones `20261217000001` a `20261219000006`, esquema consolidado `supabase/schema.sql` y seed idempotente.
+  - Realtime sobre competencias, grupos, movimientos y resultados publicados.
   - `npm run verify:supabase` verifica Data API, lectura pública del seed, bloqueos anónimos, Realtime y Auth.
-- **Pruebas y calidad**: 78 pruebas Vitest en 9 archivos (dominio, proyección/selectores Realtime, auth/permisos, acceso, acciones administrativas, contrato SQL de permisos/concurrencia y servicio RPC); `typecheck`, `lint`, `test` y `build` deben mantenerse en verde.
-- **Validación manual recomendada en OBS**: agregar `http://localhost:3000/display` como fuente Navegador a 1920×1080 (o la resolución de proyección) y confirmar la actualización en vivo al registrar puntos desde `/admin`.
-- **Siguiente etapa prevista**: conectar la ceremonia de premiación (`/display/ceremony`) a datos reales.
+- **Pruebas y calidad**: 96 pruebas Vitest en 12 archivos (dominio y ceremonia/empates, persistencia local de ceremonia, proyección/selectores Realtime, auth/permisos, acceso, acciones administrativas, contrato SQL de permisos/concurrencia/inmutabilidad y servicio RPC/publicaciones); `typecheck`, `lint`, `test` y `build` se mantienen en verde.
+- **Validación manual recomendada en OBS**: agregar `http://localhost:3000/display` como fuente Navegador a 1920×1080 y confirmar la actualización en vivo al registrar puntos desde `/admin`. Para la ceremonia, publicar desde `http://localhost:3000/admin/ceremony` y agregar `http://localhost:3000/display/ceremony` a 1920×1080; verificar la secuencia 3° → 2° → 1° y el caso de empate. Si ya existía una base de Supabase, aplicar primero `supabase/migrations/20261219000006_competition_results_publication.sql`.
+- **Siguiente etapa prevista**: pendiente de definición por el usuario (no se avanzó a etapas posteriores).

@@ -5,5 +5,6 @@ export * from './admin/AdminDashboardPage';
 export * from './admin/AdminHistoryPage';
 export * from './admin/AdminSettingsPage';
 export * from './admin/AdminSystemPage';
+export * from './admin/AdminCeremonyPage';
 export * from './display/ScoreboardDisplayPage';
 export * from './display/CeremonyDisplayPage';

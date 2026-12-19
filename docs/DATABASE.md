@@ -1,6 +1,6 @@
 # Modelo de Base de Datos - Scoreboard Juvenil
 
-Este documento describe la arquitectura de datos, el diseño de tablas relacionales, índices, restricciones de integridad, triggers automáticos y configuración de replicación en tiempo real (Supabase Realtime) implementados en la **Etapa 4**.
+Este documento describe la arquitectura de datos, el diseño de tablas relacionales, índices, restricciones de integridad, triggers automáticos y configuración de replicación en tiempo real (Supabase Realtime) implementados en las **Etapas 4 a 7**.
 
 ---
 
@@ -12,7 +12,7 @@ El backend de **Scoreboard Juvenil** utiliza **PostgreSQL** alojado en **Supabas
 2. **Contexto de Evento**: Soporte para múltiples competencias o ediciones a través de `public.competitions`.
 3. **Equipos y Participantes**: Gestión de 6 a 10 grupos activos por competencia en `public.groups`.
 4. **Libro Mayor Inmutable de Puntuación**: Cada suma, resta, acción global o anulación queda registrada en `public.score_movements`.
-5. **Instantáneas de Resultados & Podio**: Almacenamiento de clasificaciones finales en `public.competition_results` para la ceremonia interactiva.
+5. **Publicaciones y Resultados Inmutables**: Historial de versiones en `public.competition_result_publications` y copias de clasificación final en `public.competition_results` para la ceremonia interactiva; ninguna versión puede sobrescribirse.
 6. **Sincronización Atómica por Triggers**: El saldo acumulado de los grupos se actualiza en el motor de PostgreSQL en tiempo real al registrarse o revertirse un movimiento.
 
 ---
@@ -36,11 +36,14 @@ El backend de **Scoreboard Juvenil** utiliza **PostgreSQL** alojado en **Supabas
   +--------------+  +--------------------------+
          ^           | group_id
          |-----------+
-         |
          | 1:N
-  +------------------------------+
-  | public.competition_results   |
-  +------------------------------+
+  +----------------------------------------+      1:N      +------------------------------+
+  | public.competition_result_publications |---------------->| public.competition_results   |
+  +----------------------------------------+                 +------------------------------+
+  | competition_id, publication_number     |                 | publication_id, group_id,    |
+  | results_count, published_by, published_at |              | group_name, group_color,     |
+  +----------------------------------------+                 | final_score, rank, is_tied   |
+                                                             +------------------------------+
 ```
 
 ---
@@ -117,21 +120,40 @@ Libro mayor (ledger) con historial cronológico e inmutable de todos los movimie
 
 ---
 
-### 3.5. Tabla: `public.competition_results`
-Instantáneas calculadas de podio y ceremonia para posiciones finales.
+### 3.5. Tabla: `public.competition_result_publications`
+Historial inmutable de publicaciones oficiales realizadas por competencia. Cada fila representa una versión de la clasificación.
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Identificador de la publicación. |
+| `competition_id` | `UUID` | `NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE` | Competencia publicada. |
+| `publication_number` | `INT` | `NOT NULL CHECK (publication_number >= 1)` | Número consecutivo de versión dentro de la competencia. |
+| `results_count` | `INT` | `NOT NULL CHECK (results_count >= 0)` | Cantidad de grupos incluidos en la instantánea. |
+| `published_by` | `UUID` | `REFERENCES public.profiles(id) ON DELETE SET NULL` | Operador que ejecutó la publicación. |
+| `published_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT timezone('utc', now())` | Fecha/hora oficial de la publicación. |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT timezone('utc', now())` | Fecha de registro. |
+| *(Constraint)* | `UNIQUE` | `(competition_id, publication_number)` | Evita duplicar una versión de la misma competencia. |
+
+---
+
+### 3.6. Tabla: `public.competition_results`
+Instantáneas inmutables de la clasificación asociadas a una publicación. Conservan nombres y colores del momento para que cambios posteriores en `groups` no afecten la ceremonia.
 
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
 | `id` | `UUID` | `PRIMARY KEY DEFAULT gen_random_uuid()` | Identificador del resultado. |
+| `publication_id` | `UUID` | `NOT NULL REFERENCES public.competition_result_publications(id) ON DELETE CASCADE` | Publicación/versión a la que pertenece la fila. |
 | `competition_id` | `UUID` | `NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE` | Competencia asociada. |
-| `group_id` | `UUID` | `NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE` | Grupo clasificado. |
-| `final_score` | `INT` | `NOT NULL` | Puntaje final obtenido. |
-| `rank` | `INT` | `NOT NULL CHECK (rank >= 1)` | Posición final (1°, 2°, 3°...). |
+| `group_id` | `UUID` | `NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE` | Grupo clasificado (referencia de identidad). |
+| `group_name` | `TEXT` | `NOT NULL` | Nombre del grupo congelado al publicar. |
+| `group_color` | `TEXT` | `NOT NULL` | Color del grupo congelado al publicar. |
+| `final_score` | `INT` | `NOT NULL` | Puntaje final congelado al publicar. |
+| `rank` | `INT` | `NOT NULL CHECK (rank >= 1)` | Posición final según ranking de competencia (`1-2-2-4`). |
 | `is_tied` | `BOOLEAN` | `NOT NULL DEFAULT false` | Si comparte posición por empate. |
 | `tied_with_group_ids` | `UUID[]` | `NOT NULL DEFAULT '{}'` | IDs de los grupos con los que empató. |
-| `published_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de publicación oficial. |
-| `created_at` | `TIMESTAMPTZ`| `NOT NULL DEFAULT timezone('utc', now())` | Fecha de registro. |
-| *(Constraint)* | `UNIQUE` | `(competition_id, group_id)` | Resultado único por grupo en el evento. |
+| `published_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT timezone('utc', now())` | Fecha de publicación oficial. |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT timezone('utc', now())` | Fecha de registro. |
+| *(Constraint)* | `UNIQUE` | `(publication_id, group_id)` | Un resultado por grupo dentro de cada versión publicada. |
 
 ---
 
@@ -157,6 +179,8 @@ CREATE INDEX idx_score_movements_undone ON public.score_movements(undone);
 CREATE INDEX idx_score_movements_related ON public.score_movements(related_movement_id);
 
 CREATE INDEX idx_competition_results_comp_rank ON public.competition_results(competition_id, rank ASC);
+CREATE INDEX idx_result_publications_comp_number ON public.competition_result_publications(competition_id, publication_number DESC);
+CREATE INDEX idx_competition_results_publication_rank ON public.competition_results(publication_id, rank ASC);
 ```
 
 ---
@@ -178,6 +202,10 @@ CREATE INDEX idx_competition_results_comp_rank ON public.competition_results(com
 - **En INSERT**: Si `undone = false`, suma inmediatamente `points` al campo `score` de `public.groups`.
 - **En UPDATE (undo)**: Si transiciona de `undone = false` a `true`, descuenta los puntos del grupo.
 - **Validación de doble anulación**: Impide anular dos veces un mismo movimiento.
+
+### 5.4. `trg_competition_result_publications_immutable` y `trg_competition_results_immutable` (`public.prevent_published_results_mutation()`)
+- Se disparan `BEFORE UPDATE OR DELETE` sobre `public.competition_result_publications` y `public.competition_results`.
+- Impiden cualquier modificación o borrado directo de una publicación o de sus resultados, garantizando que la copia oficial sea inmutable. Las nuevas versiones se crean insertando nuevas filas mediante la RPC transaccional de publicación.
 
 ---
 
@@ -207,6 +235,7 @@ Las migraciones se encuentran modularizadas en `supabase/migrations/`:
 - `20261217000003_realtime_and_triggers.sql`
 - `20261218000004_api_grants.sql`
 - `20261218000005_admin_scoring_rpc.sql`
+- `20261219000006_competition_results_publication.sql`
 
 O de manera consolidada en:
 - `supabase/schema.sql` (para pegar directamente en el **SQL Editor** del Dashboard de Supabase).
@@ -216,7 +245,7 @@ O de manera consolidada en:
 ## 8. Permisos de API (`GRANT`) y Datos Semilla
 
 ### 8.1. `GRANT` explícitos
-Además de RLS, el esquema revoca permisos por defecto y concede explícitamente:
+Además de RLS, el esquema revoca permisos por defecto y concede explícitamente (incluidas las actualizaciones de la Etapa 7):
 
 ```sql
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
@@ -242,15 +271,18 @@ GRANT SELECT ON TABLE public.score_movements TO anon;
 REVOKE INSERT, UPDATE, DELETE ON TABLE public.score_movements FROM authenticated;
 GRANT SELECT ON TABLE public.score_movements TO authenticated;
 
--- competition_results: lectura pública; mutaciones solo autenticados sujetos a RLS
-REVOKE ALL ON TABLE public.competition_results FROM anon;
-GRANT SELECT ON TABLE public.competition_results TO anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.competition_results TO authenticated;
+-- competition_result_publications: metadatos de versiones de lectura pública; sin DML directo
+REVOKE ALL ON TABLE public.competition_result_publications FROM anon, authenticated;
+GRANT SELECT ON TABLE public.competition_result_publications TO anon, authenticated;
+
+-- competition_results: lectura pública inmutable; sin DML directo
+REVOKE ALL ON TABLE public.competition_results FROM anon, authenticated;
+GRANT SELECT ON TABLE public.competition_results TO anon, authenticated;
 ```
 
 `public.profiles` **no** tiene `GRANT` para `anon`. Las políticas RLS de las tablas restantes siguen filtrando cada operación por rol (`Superadmin`, `Admin`, `Helper`, `Observer`).
 
-Las funciones helper de RLS (`get_current_user_role`, `is_superadmin`, `is_admin_or_superadmin`, `can_record_scores`) solo son ejecutables por `authenticated`. Las funciones de trigger (`handle_new_user`, `enforce_profile_role_protection`, `sync_group_score_from_movement`) tienen `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`, ya que solo las invoca PostgreSQL al disparar los triggers.
+Las funciones helper de RLS (`get_current_user_role`, `is_superadmin`, `is_admin_or_superadmin`, `can_record_scores`) solo son ejecutables por `authenticated`. Las funciones de trigger (`handle_new_user`, `enforce_profile_role_protection`, `sync_group_score_from_movement`, `prevent_published_results_mutation`) tienen `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`, ya que solo las invoca PostgreSQL al disparar los triggers.
 
 ### 8.1.1. RPC transaccionales de administración (Etapa 5)
 
@@ -266,6 +298,16 @@ La migración `20261218000005_admin_scoring_rpc.sql` y la sección 8.1 de `supab
 | `admin_delete_group(p_group_id)` | Superadmin, Admin | Bloquea competencia y grupo, exige respetar `min_groups`, rechaza grupos con movimientos o resultados y elimina solo si no hay restricciones. |
 
 Las operaciones de escritura directa (`INSERT`, `UPDATE`, `DELETE`) de `authenticated` sobre `groups` y `score_movements` quedan revocadas; cualquier mutación debe pasar por estas RPC. `SELECT` sigue disponible públicamente para las pantallas de proyección.
+
+### 8.1.2. RPC transaccional de publicación de resultados (Etapa 7)
+
+La migración `20261219000006_competition_results_publication.sql` y la sección 8.2 de `supabase/schema.sql` añaden:
+
+| RPC | Roles permitidos | Comportamiento |
+|---|---|---|
+| `admin_publish_competition_results(p_competition_id, p_expected_publications)` | Superadmin, Admin | Valida `p_expected_publications >= 0`, bloquea la fila de la competencia con `FOR UPDATE` y verifica que el número de publicaciones existentes coincida con el esperado (control optimista contra doble publicación accidental). Bloquea los grupos activos para una instantánea consistente, crea la nueva fila en `competition_result_publications` y copia todos los grupos activos en `competition_results` con `RANK() OVER (ORDER BY score DESC)` (ranking de competencia `1-2-2-4`), `is_tied`, `tied_with_group_ids`, `group_name` y `group_color` congelados. No modifica `competitions` ni `groups`, por lo que la competencia sigue activa y admite puntuaciones posteriores; devuelve la publicación creada. |
+
+Los permisos directos de escritura sobre `competition_result_publications` y `competition_results` están revocados para `anon` y `authenticated`; la única vía de publicación es esta RPC. Las funciones de inmutabilidad tienen `EXECUTE` revocado para roles de API.
 
 ### 8.2. Seed idempotente (`supabase/seed.sql`)
 - Inserta (si no existe, según UUID fijo) la competencia activa:

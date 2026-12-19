@@ -14,6 +14,7 @@ export const AdminLayout: React.FC = () => {
     { to: '/admin', label: 'Control de Puntos', end: true, icon: '⚡' },
     { to: '/admin/history', label: 'Historial & Auditoría', end: false, icon: '📜' },
     { to: '/admin/settings', label: 'Configuración de Grupos', end: false, icon: '⚙️' },
+    { to: '/admin/ceremony', label: 'Resultados & Ceremonia', end: false, icon: '🏆' },
     { to: '/admin/status', label: 'Sistema', end: false, icon: '🛰️' },
   ];
 
@@ -205,7 +206,7 @@ export const AdminLayout: React.FC = () => {
           <span>Ruta actual: <code className="text-slate-400">{location.pathname}</code></span>
         </div>
         <div>
-          Scoreboard Juvenil &bull; Etapa 5: Panel Administrativo de Puntuación y Grupos
+          Scoreboard Juvenil &bull; Etapa 7: Resultados Oficiales y Ceremonia de Premiación
         </div>
       </footer>
     </div>

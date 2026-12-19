@@ -11,6 +11,7 @@ import {
   AdminHistoryPage,
   AdminSettingsPage,
   AdminSystemPage,
+  AdminCeremonyPage,
   ScoreboardDisplayPage,
   CeremonyDisplayPage,
 } from '@/pages';
@@ -38,6 +39,7 @@ export const App: React.FC = () => {
             <Route index element={<AdminDashboardPage />} />
             <Route path="history" element={<AdminHistoryPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
+            <Route path="ceremony" element={<AdminCeremonyPage />} />
             <Route path="status" element={<AdminSystemPage />} />
           </Route>
 

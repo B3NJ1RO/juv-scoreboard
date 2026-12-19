@@ -110,6 +110,34 @@ async function main() {
     anonProfilesError ? `rechazado (${anonProfilesError.code ?? 'sin código'})` : '0 filas visibles'
   );
 
+  // 4b. Etapa 7: lectura pública de publicaciones y bloqueo de escritura anónima
+  const { error: publicationsReadError } = await supabase
+    .from('competition_result_publications')
+    .select('id, publication_number')
+    .limit(1);
+
+  if (publicationsReadError) {
+    console.log(
+      `[WARN] Publicación inmutable (Etapa 7) no verificada - ${publicationsReadError.message}. Aplica supabase/migrations/20261219000006_competition_results_publication.sql.`
+    );
+  } else {
+    report('Anon puede leer publicaciones oficiales (Etapa 7)', true);
+    const { error: anonPublicationInsertError } = await supabase
+      .from('competition_result_publications')
+      .insert({
+        competition_id: competition.id,
+        publication_number: 2147483647,
+        results_count: 0,
+      });
+    report(
+      'RLS/GRANT bloquea escritura anónima en publicaciones',
+      Boolean(anonPublicationInsertError),
+      anonPublicationInsertError
+        ? `rechazado (${anonPublicationInsertError.code ?? 'sin código'})`
+        : 'PELIGRO: permitió INSERT anónimo'
+    );
+  }
+
   // 5. Realtime: suscripción al canal de la competencia
   const realtimeOk = await new Promise((resolve) => {
     let settled = false;

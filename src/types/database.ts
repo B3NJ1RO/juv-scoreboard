@@ -55,10 +55,23 @@ export type ScoreMovementRow = {
   created_at: string;
 };
 
-export type CompetitionResultRow = {
+export type CompetitionResultPublicationRow = {
   id: string;
   competition_id: string;
+  publication_number: number;
+  results_count: number;
+  published_by: string | null;
+  published_at: string;
+  created_at: string;
+};
+
+export type CompetitionResultRow = {
+  id: string;
+  publication_id: string;
+  competition_id: string;
   group_id: string;
+  group_name: string;
+  group_color: string;
   final_score: number;
   rank: number;
   is_tied: boolean;
@@ -172,12 +185,36 @@ export type Database = {
         };
         Relationships: [];
       };
+      competition_result_publications: {
+        Row: CompetitionResultPublicationRow;
+        Insert: {
+          id?: string;
+          competition_id: string;
+          publication_number: number;
+          results_count: number;
+          published_by?: string | null;
+          published_at?: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          competition_id?: string;
+          publication_number?: number;
+          results_count?: number;
+          published_by?: string | null;
+          published_at?: string;
+        };
+        Relationships: [];
+      };
       competition_results: {
         Row: CompetitionResultRow;
         Insert: {
           id?: string;
+          publication_id: string;
           competition_id: string;
           group_id: string;
+          group_name: string;
+          group_color: string;
           final_score: number;
           rank: number;
           is_tied?: boolean;
@@ -187,8 +224,11 @@ export type Database = {
         };
         Update: {
           id?: string;
+          publication_id?: string;
           competition_id?: string;
           group_id?: string;
+          group_name?: string;
+          group_color?: string;
           final_score?: number;
           rank?: number;
           is_tied?: boolean;
@@ -257,6 +297,13 @@ export type Database = {
           p_is_active: boolean;
         };
         Returns: GroupRow;
+      };
+      admin_publish_competition_results: {
+        Args: {
+          p_competition_id: string;
+          p_expected_publications: number;
+        };
+        Returns: CompetitionResultPublicationRow;
       };
       admin_delete_group: {
         Args: {

@@ -66,17 +66,31 @@ CREATE TABLE IF NOT EXISTS public.score_movements (
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
-CREATE TABLE IF NOT EXISTS public.competition_results (
+CREATE TABLE IF NOT EXISTS public.competition_result_publications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   competition_id UUID NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
+  publication_number INT NOT NULL CHECK (publication_number >= 1),
+  results_count INT NOT NULL CHECK (results_count >= 0),
+  published_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  published_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  CONSTRAINT uq_competition_publication_number UNIQUE (competition_id, publication_number)
+);
+
+CREATE TABLE IF NOT EXISTS public.competition_results (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  publication_id UUID NOT NULL REFERENCES public.competition_result_publications(id) ON DELETE CASCADE,
+  competition_id UUID NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
   group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
+  group_name TEXT NOT NULL,
+  group_color TEXT NOT NULL,
   final_score INT NOT NULL,
   rank INT NOT NULL CHECK (rank >= 1),
   is_tied BOOLEAN NOT NULL DEFAULT false,
   tied_with_group_ids UUID[] NOT NULL DEFAULT '{}',
   published_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
-  CONSTRAINT uq_competition_group_result UNIQUE (competition_id, group_id)
+  CONSTRAINT uq_result_publication_group UNIQUE (publication_id, group_id)
 );
 
 -- 4. ÍNDICES
@@ -93,6 +107,8 @@ CREATE INDEX IF NOT EXISTS idx_score_movements_created_by ON public.score_moveme
 CREATE INDEX IF NOT EXISTS idx_score_movements_undone ON public.score_movements(undone);
 CREATE INDEX IF NOT EXISTS idx_score_movements_related ON public.score_movements(related_movement_id);
 CREATE INDEX IF NOT EXISTS idx_competition_results_comp_rank ON public.competition_results(competition_id, rank ASC);
+CREATE INDEX IF NOT EXISTS idx_result_publications_comp_number ON public.competition_result_publications(competition_id, publication_number DESC);
+CREATE INDEX IF NOT EXISTS idx_competition_results_publication_rank ON public.competition_results(publication_id, rank ASC);
 
 -- 5. FUNCIONES AUXILIARES DE SEGURIDAD
 CREATE OR REPLACE FUNCTION public.get_current_user_role()
@@ -233,6 +249,32 @@ CREATE TRIGGER trg_sync_group_score
   AFTER INSERT OR UPDATE OF undone ON public.score_movements
   FOR EACH ROW
   EXECUTE FUNCTION public.sync_group_score_from_movement();
+
+-- 8.0. INMUTABILIDAD DE RESULTADOS PUBLICADOS (ETAPA 7)
+CREATE OR REPLACE FUNCTION public.prevent_published_results_mutation()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  RAISE EXCEPTION 'Los resultados publicados son inmutables: no se permite % sobre public.%.', TG_OP, TG_TABLE_NAME
+    USING ERRCODE = 'P0001';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_competition_result_publications_immutable
+  ON public.competition_result_publications;
+CREATE TRIGGER trg_competition_result_publications_immutable
+  BEFORE UPDATE OR DELETE ON public.competition_result_publications
+  FOR EACH ROW
+  EXECUTE FUNCTION public.prevent_published_results_mutation();
+
+DROP TRIGGER IF EXISTS trg_competition_results_immutable
+  ON public.competition_results;
+CREATE TRIGGER trg_competition_results_immutable
+  BEFORE UPDATE OR DELETE ON public.competition_results
+  FOR EACH ROW
+  EXECUTE FUNCTION public.prevent_published_results_mutation();
 
 -- ==============================================================================
 -- 8.1. RPC TRANSACCIONALES DE ADMINISTRACIÓN (ETAPA 5)
@@ -734,6 +776,140 @@ BEGIN
 END;
 $$;
 
+-- ==============================================================================
+-- 8.2. PUBLICACIÓN INMUTABLE DE RESULTADOS (ETAPA 7)
+-- ==============================================================================
+CREATE OR REPLACE FUNCTION public.admin_publish_competition_results(
+  p_competition_id UUID,
+  p_expected_publications INTEGER
+)
+RETURNS public.competition_result_publications
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid UUID;
+  v_competition public.competitions%ROWTYPE;
+  v_existing_count INTEGER;
+  v_active_count INTEGER;
+  v_published_at TIMESTAMPTZ;
+  v_publication public.competition_result_publications%ROWTYPE;
+BEGIN
+  v_uid := public.require_active_operator(
+    ARRAY['Superadmin', 'Admin']::public.user_role[]
+  );
+
+  IF p_expected_publications IS NULL OR p_expected_publications < 0 THEN
+    RAISE EXCEPTION 'El número esperado de publicaciones es inválido.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_competition
+  FROM public.competitions
+  WHERE id = p_competition_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'La competencia indicada no existe.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT COUNT(*) INTO v_existing_count
+  FROM public.competition_result_publications
+  WHERE competition_id = p_competition_id;
+
+  IF v_existing_count <> p_expected_publications THEN
+    RAISE EXCEPTION 'La clasificación ya fue publicada o el historial cambió. Actualiza los datos antes de volver a publicar.'
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  PERFORM 1
+  FROM public.groups
+  WHERE competition_id = p_competition_id
+    AND is_active = true
+  ORDER BY id
+  FOR UPDATE;
+
+  SELECT COUNT(*) INTO v_active_count
+  FROM public.groups
+  WHERE competition_id = p_competition_id
+    AND is_active = true;
+
+  IF v_active_count = 0 THEN
+    RAISE EXCEPTION 'No hay grupos activos para publicar la clasificación.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_published_at := timezone('utc'::text, now());
+
+  INSERT INTO public.competition_result_publications (
+    competition_id,
+    publication_number,
+    results_count,
+    published_by,
+    published_at,
+    created_at
+  )
+  VALUES (
+    p_competition_id,
+    v_existing_count + 1,
+    v_active_count,
+    v_uid,
+    v_published_at,
+    v_published_at
+  )
+  RETURNING * INTO v_publication;
+
+  INSERT INTO public.competition_results (
+    publication_id,
+    competition_id,
+    group_id,
+    group_name,
+    group_color,
+    final_score,
+    rank,
+    is_tied,
+    tied_with_group_ids,
+    published_at,
+    created_at
+  )
+  WITH ranked AS (
+    SELECT
+      g.id,
+      g.name,
+      g.color,
+      g.score,
+      RANK() OVER (ORDER BY g.score DESC)::INTEGER AS rank_position,
+      COUNT(*) OVER (PARTITION BY g.score) AS tie_count
+    FROM public.groups g
+    WHERE g.competition_id = p_competition_id
+      AND g.is_active = true
+  )
+  SELECT
+    v_publication.id,
+    p_competition_id,
+    r.id,
+    r.name,
+    r.color,
+    r.score,
+    r.rank_position,
+    r.tie_count > 1,
+    ARRAY(
+      SELECT other.id
+      FROM ranked other
+      WHERE other.score = r.score
+        AND other.id <> r.id
+      ORDER BY other.name ASC
+    ),
+    v_published_at,
+    v_published_at
+  FROM ranked r;
+
+  RETURN v_publication;
+END;
+$$;
+
 REVOKE ALL ON FUNCTION public.require_active_operator(public.user_role[]) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_record_score(UUID, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_record_bulk_score(UUID, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
@@ -741,6 +917,7 @@ REVOKE ALL ON FUNCTION public.admin_undo_score_movement(UUID) FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION public.admin_create_group(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_update_group(UUID, TEXT, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_delete_group(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_publish_competition_results(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.admin_record_score(UUID, INTEGER, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_record_bulk_score(UUID, INTEGER, TEXT) TO authenticated;
@@ -748,12 +925,14 @@ GRANT EXECUTE ON FUNCTION public.admin_undo_score_movement(UUID) TO authenticate
 GRANT EXECUTE ON FUNCTION public.admin_create_group(UUID, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_update_group(UUID, TEXT, TEXT, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_delete_group(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_publish_competition_results(UUID, INTEGER) TO authenticated;
 
 -- 9. ROW LEVEL SECURITY (RLS)
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.competitions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.groups ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.score_movements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.competition_result_publications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.competition_results ENABLE ROW LEVEL SECURITY;
 
 -- Profiles Policies
@@ -873,12 +1052,16 @@ CREATE POLICY "competition_results_select_all"
   TO anon, authenticated
   USING (true);
 
-DROP POLICY IF EXISTS "competition_results_modify_admin" ON public.competition_results;
-CREATE POLICY "competition_results_modify_admin"
-  ON public.competition_results FOR ALL
-  TO authenticated
-  USING (public.is_admin_or_superadmin())
-  WITH CHECK (public.is_admin_or_superadmin());
+-- Competition Result Publications Policies (lectura pública de metadatos;
+-- escrituras solo mediante la RPC de publicación)
+DROP POLICY IF EXISTS "competition_result_publications_select_authenticated"
+  ON public.competition_result_publications;
+DROP POLICY IF EXISTS "competition_result_publications_select_all"
+  ON public.competition_result_publications;
+CREATE POLICY "competition_result_publications_select_all"
+  ON public.competition_result_publications FOR SELECT
+  TO anon, authenticated
+  USING (true);
 
 -- 10. REALTIME PUBLICATION & REPLICA IDENTITY
 ALTER TABLE public.competitions REPLICA IDENTITY FULL;
@@ -945,10 +1128,13 @@ GRANT SELECT ON TABLE public.score_movements TO anon;
 REVOKE INSERT, UPDATE, DELETE ON TABLE public.score_movements FROM authenticated;
 GRANT SELECT ON TABLE public.score_movements TO authenticated;
 
--- competition_results: lectura pública; mutaciones solo autenticados sujetos a RLS
-REVOKE ALL ON TABLE public.competition_results FROM anon;
-GRANT SELECT ON TABLE public.competition_results TO anon;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.competition_results TO authenticated;
+-- Competition Results & Publications: lectura pública de resultados;
+-- historial de publicaciones solo autenticado; escrituras solo vía RPC.
+REVOKE ALL ON TABLE public.competition_result_publications FROM anon, authenticated;
+GRANT SELECT ON TABLE public.competition_result_publications TO anon, authenticated;
+
+REVOKE ALL ON TABLE public.competition_results FROM anon, authenticated;
+GRANT SELECT ON TABLE public.competition_results TO anon, authenticated;
 
 -- Funciones auxiliares de RLS: ejecución solo para usuarios autenticados
 REVOKE ALL ON FUNCTION public.get_current_user_role() FROM PUBLIC, anon;
@@ -964,5 +1150,6 @@ GRANT EXECUTE ON FUNCTION public.can_record_scores() TO authenticated;
 REVOKE ALL ON FUNCTION public.enforce_profile_role_protection() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.sync_group_score_from_movement() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.prevent_published_results_mutation() FROM PUBLIC, anon, authenticated;
 
 -- Nota: authenticated NO tiene privilegios directos sobre auth.users ni service_role.

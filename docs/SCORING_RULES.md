@@ -109,9 +109,21 @@ La nota (`reason`) es opcional en todas las operaciones y se normaliza a `NULL` 
 
 ---
 
-## 8. Desacoplamiento de la Lógica de Negocio
+## 8. Publicación Oficial de Resultados y Ceremonia (Etapa 7)
+
+- `admin_publish_competition_results` es la única vía para crear una publicación y su instantánea; requiere `Superadmin` o `Admin`, perfil activo y un `p_expected_publications` coincidente con el historial actual.
+- El ranking se calcula en PostgreSQL con `RANK() OVER (ORDER BY score DESC)`, por lo que los empates comparten posición (`1-2-2-4` / `1-1-3`) y se guardan `is_tied` y `tied_with_group_ids`.
+- La competencia no cambia de estado al publicar y `admin_record_score`/`admin_record_bulk_score` siguen funcionando; las puntuaciones posteriores solo actualizan `groups.score` y no tocan la instantánea publicada.
+- Los triggers `trg_competition_result_publications_immutable` y `trg_competition_results_immutable` bloquean `UPDATE`/`DELETE`, de modo que las versiones históricas permanecen inmutables.
+- `/display/ceremony` solo muestra posiciones y puntajes cuando existe una publicación oficial; sin publicación presenta una pantalla de espera sin filtrar datos.
+- `src/domain/ceremony/ceremonySelectors.ts` mantiene la lógica pura de clasificación, podio, secuencia 3° → 2° → 1° y creación de instantáneas de demostración para pruebas.
+
+---
+
+## 9. Desacoplamiento de la Lógica de Negocio
 
 Toda la lógica de dominio reside en `src/domain/`:
 - `src/domain/scoring/scoringEngine.ts`: Funciones puras de cálculo de puntuaciones, clasificación, creación de movimientos y validación de reversión.
+- `src/domain/ceremony/ceremonySelectors.ts`: Funciones puras de clasificación definitiva, podio, secuencia de revelación con empates e instantáneas inmutables.
 - `src/domain/group/groupValidator.ts`: Funciones puras para validación de grupos y rangos permitidos (6-10).
 - **Cero acoplamiento a React o a la UI**: El motor puede ejecutarse en el cliente, en pruebas unitarias con Vitest o en un entorno Node/Edge sin dependencias de componentes gráficos.

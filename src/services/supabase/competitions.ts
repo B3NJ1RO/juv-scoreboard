@@ -1,5 +1,6 @@
 import { getSupabaseClient, isSupabaseConfigured } from './client';
 import type {
+  CompetitionResultPublicationRow,
   CompetitionResultRow,
   CompetitionRow,
   GroupRow,
@@ -205,18 +206,115 @@ export class CompetitionDataService {
     return { success: data === true, error: null };
   }
 
-  async getCompetitionResults(competitionId: string): Promise<CompetitionResultRow[]> {
+  async getCompetitionResultPublications(
+    competitionId: string
+  ): Promise<CompetitionResultPublicationRow[]> {
     if (!isSupabaseConfigured()) return [];
     const client = getSupabaseClient();
+
+    const { data, error } = await client
+      .from('competition_result_publications')
+      .select('*')
+      .eq('competition_id', competitionId)
+      .order('publication_number', { ascending: false });
+
+    if (error) throw toError(error);
+    return (data ?? []) as CompetitionResultPublicationRow[];
+  }
+
+  async getCompetitionResults(
+    competitionId: string,
+    publicationId?: string
+  ): Promise<CompetitionResultRow[]> {
+    if (!isSupabaseConfigured()) return [];
+    const client = getSupabaseClient();
+
+    let resolvedPublicationId = publicationId;
+    if (!resolvedPublicationId) {
+      const { data: latestPublication, error: publicationError } = await client
+        .from('competition_result_publications')
+        .select('id')
+        .eq('competition_id', competitionId)
+        .order('publication_number', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (publicationError) throw toError(publicationError);
+      if (!latestPublication) return [];
+      resolvedPublicationId = (latestPublication as { id: string }).id;
+    }
 
     const { data, error } = await client
       .from('competition_results')
       .select('*')
       .eq('competition_id', competitionId)
-      .order('rank', { ascending: true });
+      .eq('publication_id', resolvedPublicationId)
+      .order('rank', { ascending: true })
+      .order('group_name', { ascending: true });
 
     if (error) throw toError(error);
     return (data ?? []) as CompetitionResultRow[];
+  }
+
+  async getLatestPublishedResults(competitionId: string): Promise<{
+    publication: CompetitionResultPublicationRow | null;
+    results: CompetitionResultRow[];
+  }> {
+    if (!isSupabaseConfigured()) {
+      return { publication: null, results: [] };
+    }
+    const client = getSupabaseClient();
+
+    const { data, error } = await client
+      .from('competition_result_publications')
+      .select('*')
+      .eq('competition_id', competitionId)
+      .order('publication_number', { ascending: false })
+      .limit(1);
+
+    if (error) throw toError(error);
+
+    const publication =
+      ((data ?? []) as CompetitionResultPublicationRow[])[0] ?? null;
+    if (!publication) {
+      return { publication: null, results: [] };
+    }
+
+    const results = await this.getCompetitionResults(
+      competitionId,
+      publication.id
+    );
+    return { publication, results };
+  }
+
+  async publishCompetitionResults(payload: {
+    competitionId: string;
+    expectedPublications: number;
+  }): Promise<{
+    data: CompetitionResultPublicationRow | null;
+    error: Error | null;
+  }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc(
+      'admin_publish_competition_results',
+      {
+        p_competition_id: payload.competitionId,
+        p_expected_publications: payload.expectedPublications,
+      }
+    );
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return {
+      data: (data as CompetitionResultPublicationRow | null) ?? null,
+      error: null,
+    };
   }
 }
 
