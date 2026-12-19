@@ -446,6 +446,12 @@ export type Database = {
         };
         Returns: DisplayControlStateRow[];
       };
+      admin_clear_score_movements: {
+        Args: {
+          p_competition_id: string;
+        };
+        Returns: number;
+      };
     };
     Enums: {
       user_role: UserRole;

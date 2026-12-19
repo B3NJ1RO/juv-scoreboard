@@ -37,12 +37,16 @@ export const AdminHistoryPage: React.FC = () => {
     error,
     refresh,
     undoMovement,
+    clearScoreMovements,
+    isClearHistoryPending,
     pendingMovementIds,
   } = useAdminScoreboard();
 
   const [filterGroupId, setFilterGroupId] = useState<string>('all');
   const [selectedEntry, setSelectedEntry] = useState<ScoreMovementRow | null>(null);
   const [undoError, setUndoError] = useState<string | null>(null);
+  const [isClearHistoryConfirmOpen, setClearHistoryConfirmOpen] = useState(false);
+  const [clearHistoryError, setClearHistoryError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const feedbackTimerRef = useRef<number | undefined>(undefined);
 
@@ -53,6 +57,22 @@ export const AdminHistoryPage: React.FC = () => {
       }
     };
   }, []);
+
+  const confirmClearHistory = async () => {
+    setClearHistoryError(null);
+    const result = await clearScoreMovements();
+    if (result.success) {
+      setClearHistoryConfirmOpen(false);
+      showFeedback({
+        type: 'success',
+        message: 'Historial de movimientos borrado correctamente.',
+      });
+    } else {
+      setClearHistoryError(
+        result.error ?? 'No se pudo borrar el historial de movimientos.'
+      );
+    }
+  };
 
   const showFeedback = useCallback((next: Feedback) => {
     setFeedback(next);
@@ -160,6 +180,20 @@ export const AdminHistoryPage: React.FC = () => {
           >
             {isLoading ? 'Actualizando...' : 'Actualizar'}
           </Button>
+
+          {permissions.canManageGroups && (
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                setClearHistoryError(null);
+                setClearHistoryConfirmOpen(true);
+              }}
+              disabled={isClearHistoryPending || movements.length === 0}
+            >
+              Borrar historial
+            </Button>
+          )}
         </div>
       </div>
 
@@ -390,6 +424,57 @@ export const AdminHistoryPage: React.FC = () => {
             )}
           </div>
         )}
+      </Modal>
+
+      <Modal
+        isOpen={isClearHistoryConfirmOpen}
+        onClose={() => {
+          if (!isClearHistoryPending) {
+            setClearHistoryConfirmOpen(false);
+            setClearHistoryError(null);
+          }
+        }}
+        title="Borrar historial completo"
+        description="Esta acción eliminará de forma irreversible todos los registros de movimientos de puntuación de la competencia."
+        footer={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setClearHistoryConfirmOpen(false);
+                setClearHistoryError(null);
+              }}
+              disabled={isClearHistoryPending}
+            >
+              Cancelar
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => void confirmClearHistory()}
+              disabled={isClearHistoryPending}
+            >
+              {isClearHistoryPending ? 'Borrando...' : 'Sí, borrar historial'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-xs text-muted">
+          <p>
+            Se eliminarán <strong className="text-ink">{movements.length}</strong> movimientos
+            registrados hasta el momento.
+          </p>
+          <div className="rounded-xl border border-terracota/40 bg-terracota/10 p-3 text-ink">
+            <strong>Atención:</strong> Las puntuaciones de los grupos volverán efectivamente a cero
+            en la proyección y en el panel porque no quedarán movimientos que sumar.
+          </div>
+          {clearHistoryError && (
+            <p role="alert" className="text-xs font-semibold text-terracota">
+              {clearHistoryError}
+            </p>
+          )}
+        </div>
       </Modal>
     </div>
   );

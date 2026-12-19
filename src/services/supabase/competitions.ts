@@ -484,6 +484,28 @@ export class CompetitionDataService {
       error: null,
     };
   }
+
+  async clearScoreMovements(payload: {
+    competitionId: string;
+  }): Promise<{ data: number | null; error: Error | null }> {
+    if (!isSupabaseConfigured()) {
+      return { data: null, error: new Error('Supabase no está configurado') };
+    }
+
+    const client = getSupabaseClient();
+    const { data, error } = await client.rpc('admin_clear_score_movements', {
+      p_competition_id: payload.competitionId,
+    });
+
+    if (error) {
+      return { data: null, error: toError(error) };
+    }
+
+    return {
+      data: (data as unknown as number | null) ?? null,
+      error: null,
+    };
+  }
 }
 
 export const competitionDataService = new CompetitionDataService();

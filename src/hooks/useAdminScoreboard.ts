@@ -73,12 +73,14 @@ export interface AdminScoreboardState {
   deleteGroup: (groupId: string) => Promise<AdminActionResult>;
   reorderGroups: (groupIds: string[]) => Promise<AdminActionResult>;
   resetScores: () => Promise<ResetScoresResult>;
+  clearScoreMovements: () => Promise<AdminActionResult>;
   pendingGroupIds: ReadonlySet<string>;
   pendingMovementIds: ReadonlySet<string>;
   isBulkPending: boolean;
   isGroupMutationPending: boolean;
   isOrderPending: boolean;
   isResetPending: boolean;
+  isClearHistoryPending: boolean;
 }
 
 function compareGroups(a: GroupRow, b: GroupRow): number {
@@ -149,6 +151,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
   const [isGroupMutationPending, setIsGroupMutationPending] = useState(false);
   const [isOrderPending, setIsOrderPending] = useState(false);
   const [isResetPending, setIsResetPending] = useState(false);
+  const [isClearHistoryPending, setIsClearHistoryPending] = useState(false);
 
   const mountedRef = useRef(true);
   const loadRequestRef = useRef(0);
@@ -1065,6 +1068,58 @@ export function useAdminScoreboard(): AdminScoreboardState {
     [isConfigured, persistDemo, reloadAllAfterMutation]
   );
 
+  const clearScoreMovements = useCallback<
+    AdminScoreboardState['clearScoreMovements']
+  >(
+    async () => {
+      if (!permissionsRef.current.canManageGroups) {
+        return {
+          success: false,
+          error: 'Solo Admin y Superadmin pueden borrar el historial de movimientos.',
+        };
+      }
+
+      const activeCompetition = competitionRef.current;
+      if (!activeCompetition) {
+        return { success: false, error: 'No hay una competencia activa.' };
+      }
+
+      const key = 'clear-score-movements';
+      if (!trackerRef.current.tryStart(key)) {
+        return { success: false, error: 'Ya hay una operación de borrado en curso.' };
+      }
+
+      setIsClearHistoryPending(true);
+      try {
+        if (!isConfigured) {
+          const store = readDemoScoreboardStore();
+          persistDemo({
+            ...store,
+            movements: [],
+          });
+          return { success: true };
+        }
+
+        const { error: rpcError } =
+          await competitionDataService.clearScoreMovements({
+            competitionId: activeCompetition.id,
+          });
+        if (rpcError) return { success: false, error: rpcError.message };
+        await reloadAllAfterMutation();
+        return { success: true };
+      } catch (err) {
+        return {
+          success: false,
+          error: errorMessage(err, 'No se pudo borrar el historial de movimientos.'),
+        };
+      } finally {
+        trackerRef.current.finish(key);
+        setIsClearHistoryPending(false);
+      }
+    },
+    [isConfigured, persistDemo, reloadAllAfterMutation]
+  );
+
   return {
     competition,
     groups,
@@ -1083,11 +1138,13 @@ export function useAdminScoreboard(): AdminScoreboardState {
     deleteGroup,
     reorderGroups,
     resetScores,
+    clearScoreMovements,
     pendingGroupIds,
     pendingMovementIds,
     isBulkPending,
     isGroupMutationPending,
     isOrderPending,
     isResetPending,
+    isClearHistoryPending,
   };
 }
