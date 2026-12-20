@@ -27,6 +27,8 @@ const PERMISSION_LABELS: Array<{ key: keyof RolePermissions; label: string }> = 
   { key: 'canManageUsers', label: 'Gestionar usuarios y roles' },
   { key: 'canViewAudits', label: 'Ver auditoría' },
   { key: 'canChangeSettings', label: 'Cambiar ajustes' },
+  { key: 'canClearHistory', label: 'Borrar historial completo' },
+  { key: 'canPlayTuttiFrutti', label: 'Operar Tutti Frutti' },
 ];
 
 export const AdminSystemPage: React.FC = () => {

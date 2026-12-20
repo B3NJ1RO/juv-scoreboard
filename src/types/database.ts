@@ -6,7 +6,7 @@ export type { UserRole };
 
 export type CompetitionStatus = 'draft' | 'active' | 'paused' | 'finished';
 
-export type DisplayScene = 'scoreboard' | 'ceremony';
+export type DisplayScene = 'scoreboard' | 'ceremony' | 'tutti_frutti';
 export type DisplayTimerStatus = 'stopped' | 'running' | 'paused';
 export type DisplayTimerAction = 'start' | 'pause' | 'resume' | 'stop' | 'add_30';
 

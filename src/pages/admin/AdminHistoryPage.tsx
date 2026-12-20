@@ -181,7 +181,7 @@ export const AdminHistoryPage: React.FC = () => {
             {isLoading ? 'Actualizando...' : 'Actualizar'}
           </Button>
 
-          {permissions.canManageGroups && (
+          {permissions.canClearHistory && (
             <Button
               variant="danger"
               size="sm"

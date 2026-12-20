@@ -2316,4 +2316,182 @@ BEGIN
   END IF;
 END $$;
 
+-- ==============================================================================
+-- MIGRATION 008: Borrado completo de historial de movimientos (Superadmin)
+-- ==============================================================================
+CREATE OR REPLACE FUNCTION public.admin_clear_score_movements(p_competition_id UUID)
+RETURNS INTEGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid UUID;
+  v_deleted_count INTEGER;
+BEGIN
+  v_uid := public.require_active_operator(
+    ARRAY['Superadmin']::public.user_role[]
+  );
+
+  PERFORM 1
+  FROM public.competitions
+  WHERE id = p_competition_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'La competencia indicada no existe.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  DELETE FROM public.score_movements
+  WHERE competition_id = p_competition_id;
+
+  GET DIAGNOSTICS v_deleted_count = ROW_COUNT;
+
+  RETURN v_deleted_count;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.admin_clear_score_movements(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_clear_score_movements(UUID) TO authenticated;
+
+-- ==============================================================================
+-- MIGRATION 009: Módulo Tutti Frutti (¡Basta! / Stop)
+-- ==============================================================================
+
+-- Escena 'tutti_frutti' en competition_display_state
+ALTER TABLE public.competition_display_state DROP CONSTRAINT IF EXISTS competition_display_state_scene_check;
+ALTER TABLE public.competition_display_state
+  ADD CONSTRAINT competition_display_state_scene_check
+  CHECK (scene IN ('scoreboard', 'ceremony', 'tutti_frutti'));
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_sections (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  competition_id UUID NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0 AND length(trim(name)) <= 100),
+  display_order INT NOT NULL DEFAULT 0,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  UNIQUE (competition_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_sections_competition_active
+  ON public.tutti_frutti_sections(competition_id, is_active, display_order);
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_group_tokens (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  competition_id UUID NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
+  group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
+  token TEXT NOT NULL UNIQUE CHECK (length(token) >= 32),
+  claimed_device_id TEXT,
+  claimed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  UNIQUE (competition_id, group_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_tokens_competition_group
+  ON public.tutti_frutti_group_tokens(competition_id, group_id);
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_matches (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  competition_id UUID NOT NULL REFERENCES public.competitions(id) ON DELETE CASCADE,
+  name TEXT NOT NULL CHECK (length(trim(name)) > 0 AND length(trim(name)) <= 100),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'finished')),
+  created_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  finished_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_matches_competition_status
+  ON public.tutti_frutti_matches(competition_id, status);
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_match_groups (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  match_id UUID NOT NULL REFERENCES public.tutti_frutti_matches(id) ON DELETE CASCADE,
+  group_id UUID NOT NULL,
+  group_name TEXT NOT NULL,
+  group_color TEXT NOT NULL,
+  group_order INT NOT NULL DEFAULT 0,
+  UNIQUE (match_id, group_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_match_groups_match
+  ON public.tutti_frutti_match_groups(match_id, group_order);
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_rounds (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  match_id UUID NOT NULL REFERENCES public.tutti_frutti_matches(id) ON DELETE CASCADE,
+  round_number INT NOT NULL,
+  letter TEXT NOT NULL CHECK (length(letter) = 1),
+  status TEXT NOT NULL DEFAULT 'letter' CHECK (status IN ('letter', 'playing', 'review', 'results', 'closed')),
+  duration_seconds INT NOT NULL DEFAULT 120 CHECK (duration_seconds > 0),
+  started_at TIMESTAMPTZ,
+  ends_at TIMESTAMPTZ,
+  finish_count INT NOT NULL DEFAULT 0 CHECK (finish_count >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  UNIQUE (match_id, round_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_rounds_match_status
+  ON public.tutti_frutti_rounds(match_id, status);
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_round_sections (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  round_id UUID NOT NULL REFERENCES public.tutti_frutti_rounds(id) ON DELETE CASCADE,
+  section_id UUID REFERENCES public.tutti_frutti_sections(id) ON DELETE SET NULL,
+  section_name TEXT NOT NULL,
+  display_order INT NOT NULL DEFAULT 0,
+  UNIQUE (round_id, section_id),
+  UNIQUE (round_id, display_order)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_round_sections_round
+  ON public.tutti_frutti_round_sections(round_id, display_order);
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_submissions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  round_id UUID NOT NULL REFERENCES public.tutti_frutti_rounds(id) ON DELETE CASCADE,
+  group_id UUID NOT NULL,
+  device_id TEXT NOT NULL,
+  finish_order INT NOT NULL,
+  submitted_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
+  UNIQUE (round_id, group_id),
+  UNIQUE (round_id, device_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_submissions_round
+  ON public.tutti_frutti_submissions(round_id, finish_order);
+
+CREATE TABLE IF NOT EXISTS public.tutti_frutti_answers (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  submission_id UUID NOT NULL REFERENCES public.tutti_frutti_submissions(id) ON DELETE CASCADE,
+  round_section_id UUID NOT NULL REFERENCES public.tutti_frutti_round_sections(id) ON DELETE CASCADE,
+  answer_text TEXT NOT NULL CHECK (length(answer_text) <= 200),
+  score INT NOT NULL DEFAULT 0 CHECK (score IN (0, 50, 100)),
+  scored_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  scored_at TIMESTAMPTZ,
+  UNIQUE (submission_id, round_section_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tutti_frutti_answers_submission
+  ON public.tutti_frutti_answers(submission_id);
+
+ALTER TABLE public.tutti_frutti_sections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tutti_frutti_group_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tutti_frutti_matches ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tutti_frutti_match_groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tutti_frutti_rounds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tutti_frutti_round_sections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tutti_frutti_submissions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tutti_frutti_answers ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE public.tutti_frutti_sections FROM anon;
+REVOKE ALL ON TABLE public.tutti_frutti_group_tokens FROM anon;
+REVOKE ALL ON TABLE public.tutti_frutti_matches FROM anon;
+REVOKE ALL ON TABLE public.tutti_frutti_match_groups FROM anon;
+REVOKE ALL ON TABLE public.tutti_frutti_rounds FROM anon;
+REVOKE ALL ON TABLE public.tutti_frutti_round_sections FROM anon;
+REVOKE ALL ON TABLE public.tutti_frutti_submissions FROM anon;
+REVOKE ALL ON TABLE public.tutti_frutti_answers FROM anon;
+
 COMMIT;

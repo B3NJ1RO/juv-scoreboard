@@ -9,6 +9,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageUsers: true,
     canViewAudits: true,
     canChangeSettings: true,
+    canClearHistory: true, // Solo Superadmin puede eliminar el historial de movimientos
+    canPlayTuttiFrutti: true,
   },
   Admin: {
     canManageCompetitions: true,
@@ -18,6 +20,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageUsers: false, // Solo Superadmin puede gestionar usuarios y roles
     canViewAudits: true,
     canChangeSettings: true,
+    canClearHistory: false,
+    canPlayTuttiFrutti: true,
   },
   Helper: {
     canManageCompetitions: false,
@@ -27,6 +31,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageUsers: false,
     canViewAudits: true,
     canChangeSettings: false,
+    canClearHistory: false,
+    canPlayTuttiFrutti: true,
   },
   Observer: {
     canManageCompetitions: false,
@@ -36,6 +42,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canManageUsers: false,
     canViewAudits: true, // Modo lectura para auditoría y visualización
     canChangeSettings: false,
+    canClearHistory: false,
+    canPlayTuttiFrutti: false,
   },
 };
 

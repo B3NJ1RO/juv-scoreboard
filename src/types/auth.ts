@@ -25,6 +25,8 @@ export interface RolePermissions {
   canManageUsers: boolean;
   canViewAudits: boolean;
   canChangeSettings: boolean;
+  canClearHistory: boolean;
+  canPlayTuttiFrutti: boolean;
 }
 
 export interface AuthState {

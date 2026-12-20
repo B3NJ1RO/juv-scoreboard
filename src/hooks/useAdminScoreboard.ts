@@ -1072,10 +1072,10 @@ export function useAdminScoreboard(): AdminScoreboardState {
     AdminScoreboardState['clearScoreMovements']
   >(
     async () => {
-      if (!permissionsRef.current.canManageGroups) {
+      if (!permissionsRef.current.canClearHistory) {
         return {
           success: false,
-          error: 'Solo Admin y Superadmin pueden borrar el historial de movimientos.',
+          error: 'Solo Superadmin puede borrar el historial completo de movimientos.',
         };
       }
 

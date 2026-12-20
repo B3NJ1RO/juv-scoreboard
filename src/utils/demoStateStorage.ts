@@ -31,7 +31,7 @@ export interface DemoScoreboardStore {
 
 export interface DemoDisplayState {
   competition_id: string;
-  scene: 'scoreboard' | 'ceremony';
+  scene: 'scoreboard' | 'ceremony' | 'tutti_frutti';
   ceremony_publication_id: string | null;
   timer_status: DisplayTimerStatus;
   timer_duration_seconds: number;
@@ -254,5 +254,164 @@ export function subscribeDemoDisplayState(listener: () => void): () => void {
   return () => {
     window.removeEventListener('storage', handleStorage);
     window.removeEventListener(DEMO_DISPLAY_STATE_UPDATED_EVENT, listener);
+  };
+}
+
+export const DEMO_TUTTI_FRUTTI_STORAGE_KEY = 'juv-scoreboard:demo-tutti-frutti-v1';
+export const DEMO_TUTTI_FRUTTI_UPDATED_EVENT = 'juv-scoreboard:demo-tutti-frutti-updated';
+
+export interface DemoTuttiFruttiStore {
+  sections: Array<{
+    id: string;
+    competition_id: string;
+    name: string;
+    display_order: number;
+    is_active: boolean;
+    created_at: string;
+  }>;
+  tokens: Array<{
+    id: string;
+    competition_id: string;
+    group_id: string;
+    token: string;
+    claimed_device_id: string | null;
+    claimed_at: string | null;
+    created_at: string;
+  }>;
+  matches: Array<{
+    id: string;
+    competition_id: string;
+    name: string;
+    status: 'active' | 'finished';
+    created_by: string | null;
+    created_at: string;
+    finished_at: string | null;
+  }>;
+  rounds: Array<{
+    id: string;
+    match_id: string;
+    round_number: number;
+    letter: string;
+    status: 'letter' | 'playing' | 'review' | 'results' | 'closed';
+    duration_seconds: number;
+    started_at: string | null;
+    ends_at: string | null;
+    finish_count: number;
+    created_at: string;
+  }>;
+  roundSections: Array<{
+    id: string;
+    round_id: string;
+    section_id: string | null;
+    section_name: string;
+    display_order: number;
+  }>;
+  submissions: Array<{
+    id: string;
+    round_id: string;
+    group_id: string;
+    device_id: string;
+    finish_order: number;
+    submitted_at: string;
+  }>;
+  answers: Array<{
+    id: string;
+    submission_id: string;
+    round_section_id: string;
+    answer_text: string;
+    score: 0 | 50 | 100;
+    scored_by: string | null;
+    scored_at: string | null;
+  }>;
+}
+
+export function getDefaultDemoTuttiFruttiStore(): DemoTuttiFruttiStore {
+  const sections = [
+    'Personajes del Antiguo Testamento',
+    'Ciudades del Nuevo Testamento',
+    'Nombres bíblicos',
+    'Países',
+    'Ciudades o Capitales',
+    'Animales',
+    'Frutas o Verduras',
+    'Cosas u Objetos',
+    'Libros de la Biblia',
+    'Profesiones u Oficios',
+    'Milagros o Parábolas',
+    'Reyes o Profetas',
+    'Colores',
+    'Instrumentos musicales',
+  ].map((name, index) => ({
+    id: `demo-sec-${index + 1}`,
+    competition_id: DEMO_COMPETITION_ID,
+    name,
+    display_order: index,
+    is_active: true,
+    created_at: DEMO_TIMESTAMP,
+  }));
+
+  const tokens = MOCK_GROUPS.map((g, index) => ({
+    id: `demo-token-${g.id}`,
+    competition_id: DEMO_COMPETITION_ID,
+    group_id: g.id,
+    token: `demo-token-group-${index + 1}-secret-hash-fixed`,
+    claimed_device_id: null,
+    claimed_at: null,
+    created_at: DEMO_TIMESTAMP,
+  }));
+
+  return {
+    sections,
+    tokens,
+    matches: [],
+    rounds: [],
+    roundSections: [],
+    submissions: [],
+    answers: [],
+  };
+}
+
+export function readDemoTuttiFruttiStore(): DemoTuttiFruttiStore {
+  if (!canUseWindow()) return getDefaultDemoTuttiFruttiStore();
+  try {
+    const raw = window.localStorage.getItem(DEMO_TUTTI_FRUTTI_STORAGE_KEY);
+    if (!raw) {
+      const initial = getDefaultDemoTuttiFruttiStore();
+      writeDemoTuttiFruttiStore(initial);
+      return initial;
+    }
+    const parsed = JSON.parse(raw) as Partial<DemoTuttiFruttiStore>;
+    const defaultStore = getDefaultDemoTuttiFruttiStore();
+    return {
+      sections: parsed.sections ?? defaultStore.sections,
+      tokens: parsed.tokens ?? defaultStore.tokens,
+      matches: parsed.matches ?? defaultStore.matches,
+      rounds: parsed.rounds ?? defaultStore.rounds,
+      roundSections: parsed.roundSections ?? defaultStore.roundSections,
+      submissions: parsed.submissions ?? defaultStore.submissions,
+      answers: parsed.answers ?? defaultStore.answers,
+    };
+  } catch {
+    return getDefaultDemoTuttiFruttiStore();
+  }
+}
+
+export function writeDemoTuttiFruttiStore(store: DemoTuttiFruttiStore): void {
+  if (!canUseWindow()) return;
+  window.localStorage.setItem(DEMO_TUTTI_FRUTTI_STORAGE_KEY, JSON.stringify(store));
+  window.dispatchEvent(new Event(DEMO_TUTTI_FRUTTI_UPDATED_EVENT));
+}
+
+export function subscribeDemoTuttiFrutti(listener: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key === DEMO_TUTTI_FRUTTI_STORAGE_KEY) listener();
+  };
+  window.addEventListener('storage', handleStorage);
+  window.addEventListener(DEMO_TUTTI_FRUTTI_UPDATED_EVENT, listener);
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    window.removeEventListener(DEMO_TUTTI_FRUTTI_UPDATED_EVENT, listener);
   };
 }

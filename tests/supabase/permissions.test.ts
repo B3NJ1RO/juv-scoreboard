@@ -24,6 +24,8 @@ describe('Supabase - Permisos y 4 Roles Fijos', () => {
       expect(perms.canManageUsers).toBe(true);
       expect(perms.canViewAudits).toBe(true);
       expect(perms.canChangeSettings).toBe(true);
+      expect(perms.canClearHistory).toBe(true);
+      expect(perms.canPlayTuttiFrutti).toBe(true);
     });
 
     it('Admin: puede gestionar puntos, competencias y grupos, pero NO modificar roles ni usuarios', () => {
@@ -35,6 +37,8 @@ describe('Supabase - Permisos y 4 Roles Fijos', () => {
       expect(perms.canManageUsers).toBe(false);
       expect(perms.canViewAudits).toBe(true);
       expect(perms.canChangeSettings).toBe(true);
+      expect(perms.canClearHistory).toBe(false);
+      expect(perms.canPlayTuttiFrutti).toBe(true);
     });
 
     it('Helper: solo puede registrar puntos y ver auditoría; no puede revertir ni configurar', () => {
@@ -46,6 +50,8 @@ describe('Supabase - Permisos y 4 Roles Fijos', () => {
       expect(perms.canManageUsers).toBe(false);
       expect(perms.canChangeSettings).toBe(false);
       expect(perms.canViewAudits).toBe(true);
+      expect(perms.canClearHistory).toBe(false);
+      expect(perms.canPlayTuttiFrutti).toBe(true);
     });
 
     it('Observer: solo lectura de auditoría y marcador, sin permisos de mutación', () => {
@@ -57,6 +63,8 @@ describe('Supabase - Permisos y 4 Roles Fijos', () => {
       expect(perms.canManageUsers).toBe(false);
       expect(perms.canChangeSettings).toBe(false);
       expect(perms.canViewAudits).toBe(true);
+      expect(perms.canClearHistory).toBe(false);
+      expect(perms.canPlayTuttiFrutti).toBe(false);
     });
   });
 
