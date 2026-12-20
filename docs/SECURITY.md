@@ -168,3 +168,77 @@ RLS está activado en las 6 tablas de la aplicación:
 - **Funciones de trigger**: `EXECUTE` revocado para `PUBLIC`, `anon` y `authenticated`; solo PostgreSQL las ejecuta al disparar los triggers, por lo que no son invocables vía API/RPC.
 - **Detección de escalación**: aunque un usuario `authenticated` reciba permisos de escritura, no puede modificar `role` en `profiles` salvo que sea `Superadmin` (trigger `enforce_profile_role_protection` + política RLS).
 - **Verificación automática**: `npm run verify:supabase` usa solo `VITE_SUPABASE_ANON_KEY` y comprueba lectura pública, bloqueo de escritura anónima, bloqueo de `profiles` para `anon`, Realtime y Auth. El panel `/admin/status` muestra el diagnóstico equivalente tras iniciar sesión.
+
+---
+
+## 8. Modelo de Dos Enlaces Independientes (Etapa 10)
+
+La aplicación expone dos enlaces independientes con propósitos y niveles de acceso diferentes:
+
+### 8.1. Enlace Público - Panel de Visualización (`/display`)
+
+| Propiedad | Valor |
+|-----------|-------|
+| URL | `https://scoreboard.tudominio.com/display` |
+| Acceso | Público, sin autenticación |
+| Método | Solo lectura |
+| Usuarios permitidos | Cualquier persona (asistentes, proyectores, OBS) |
+| Contenido | Grupos, colores, movimientos, resultados, ceremonia |
+
+**Políticas de seguridad aplicadas:**
+- RLS permite `SELECT` a `anon` y `authenticated` en tablas de evento (`competitions`, `groups`, `score_movements`, `competition_result_publications`, `competition_results`, `competition_display_state`)
+- RLS rechaza `INSERT`, `UPDATE`, `DELETE` para `anon` en todas las tablas
+- Ninguna función de escritura está expuesta a `anon`
+- El frontend no solicita credenciales para esta ruta
+
+### 8.2. Enlace Privado - Panel Administrativo (`/admin`)
+
+| Propiedad | Valor |
+|-----------|-------|
+| URL | `https://scoreboard.tudominio.com/admin` |
+| Acceso | Autenticado (requiere login) |
+| Roles permitidos | Superadmin, Admin, Helper |
+| Roles denegados | Observer |
+| Contenido | Gestión completa de la competencia |
+
+**Políticas de seguridad aplicadas:**
+- `ProtectedRoute` verifica autenticación y roles en el frontend
+- RLS exige sesión autenticada (`auth.uid()`) para todas las operaciones de escritura
+- RPCs revalidan rol y perfil activo en PostgreSQL (`require_active_operator`)
+- El rol `Observer` no tiene acceso a ninguna ruta de `/admin`
+- Ningún usuario puede modificar su propio rol (trigger `enforce_profile_role_protection`)
+
+### 8.3. Matriz de Acceso por Enlace y Rol
+
+| Operación | Enlace `/display` (público) | Enlace `/admin` (privado) |
+|-----------|----------------------------|---------------------------|
+| Ver grupos y puntuaciones | ✅ Público | ✅ Autenticado |
+| Ver resultados publicados | ✅ Público | ✅ Autenticado |
+| Ver ceremonia | ✅ Público | ✅ Autenticado |
+| Registrar puntos | ❌ Denegado | ✅ Superadmin/Admin/Helper |
+| Crear/editar grupos | ❌ Denegado | ✅ Superadmin/Admin |
+| Deshacer movimientos | ❌ Denegado | ✅ Superadmin/Admin |
+| Publicar resultados | ❌ Denegado | ✅ Superadmin/Admin |
+| Gestionar usuarios | ❌ Denegado | ✅ Solo Superadmin |
+| Modificar configuración | ❌ Denegado | ✅ Superadmin/Admin |
+| Acceder sin login | ✅ Permitido | ❌ Redirige a /login |
+
+### 8.4. Código QR para Observadores
+
+- Se genera en `/admin/access`
+- Contiene exclusivamente el enlace público `/display`
+- Se genera localmente en el navegador (no se envía a servicios externos)
+- Requiere `VITE_PUBLIC_APP_URL` configurado con dominio de producción (HTTPS)
+- Puede imprimirse en carteles y materiales del evento
+
+### 8.5. Verificaciones de Seguridad Obligatorias
+
+- [ ] `/display` funciona sin autenticación
+- [ ] QR dirige correctamente al enlace público
+- [ ] `/admin` exige autenticación
+- [ ] Visitante público no puede ejecutar operaciones de escritura
+- [ ] Rol `Observer` no puede entrar a `/admin`
+- [ ] `Superadmin`, `Admin` y `Helper` acceden según sus permisos
+- [ ] Políticas RLS impiden operaciones no autorizadas
+- <service_role key> nunca expuesta en variables `VITE_*`
+

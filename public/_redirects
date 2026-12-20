@@ -1,0 +1,27 @@
+# Cloudflare Pages Redirects - Scoreboard Juvenil
+# Redirecciones para SPA y rutas públicas/privadas
+
+# Todas las rutas que no coincidan con archivos estáticos se redirigen a index.html (SPA)
+/*    /index.html   200
+
+# Ruta pública de visualización - acceso libre sin login
+/display    /index.html   200
+
+# Ruta pública del juego Tutti Frutti por token
+/play/:token    /index.html   200
+
+# Redirección raíz a landing
+/    /index.html   200
+
+# Rutas administrativas protegidas (requieren autenticación)
+/admin    /index.html   200
+/admin/control    /index.html   200
+/admin/history    /index.html   200
+/admin/settings    /index.html   200
+/admin/ceremony    /index.html   200
+/admin/users    /index.html   200
+/admin/access    /index.html   200
+/admin/status    /index.html   200
+
+# Redirección de login
+/login    /index.html   200

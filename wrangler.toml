@@ -1,0 +1,34 @@
+# wrangler.toml - Configuración de despliegue en Cloudflare Pages
+# Scoreboard Juvenil - Etapa 10
+
+name = "juv-scoreboard"
+production = "juv-scoreboard"
+
+[build]
+  command = "npm run build"
+  functions = "./functions"
+  publish = "dist"
+
+[vars]
+  # Estas variables se inyectan en tiempo de construcción
+  NODE_ENV = "production"
+
+# Rutas públicas y privadas configuradas en el despliegue
+[deploy]
+  # Despliegue en Cloudflare Pages
+  project = "juv-scoreboard"
+
+# Configuración de entornos
+[env.production]
+  vars = {
+    # URL pública de la aplicación para QR y enlaces
+    VITE_PUBLIC_APP_URL = "https://scoreboard.tudominio.com",
+    # Entorno de producción
+    APP_ENV = "production",
+  }
+
+[env.staging]
+  vars = {
+    VITE_PUBLIC_APP_URL = "https://juv-scoreboard-staging.pages.dev",
+    APP_ENV = "staging",
+  }
