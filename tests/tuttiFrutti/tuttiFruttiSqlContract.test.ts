@@ -72,6 +72,14 @@ describe('Tutti Frutti - contrato SQL de migración 009', () => {
     );
   });
 
+  it('genera tokens con gen_random_uuid del catálogo core (compatible con Supabase)', () => {
+    expect(migrationSql).not.toContain('gen_random_bytes');
+    expect(schemaSql).not.toContain('gen_random_bytes');
+    expect(migrationSql).toContain(
+      "replace(gen_random_uuid()::text, '-', '')"
+    );
+  });
+
   it('habilita la escena tutti_frutti en la restricción de proyección', () => {
     expect(migrationSql).toContain(
       "CHECK (scene IN ('scoreboard', 'ceremony', 'tutti_frutti'))"

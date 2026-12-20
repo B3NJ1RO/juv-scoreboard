@@ -2385,7 +2385,7 @@ DROP FUNCTION IF EXISTS public.get_tutti_frutti_player_state(TEXT, TEXT);
 DROP FUNCTION IF EXISTS public.submit_tutti_frutti_answers(TEXT, TEXT, JSONB);
 DROP FUNCTION IF EXISTS public.admin_manage_tutti_frutti_sections(UUID, TEXT, UUID, TEXT, INT, BOOLEAN);
 DROP FUNCTION IF EXISTS public.admin_create_tutti_frutti_match(UUID, TEXT);
-DROP FUNCTION IF EXISTS public.admin_start_tutti_frutti_round(UUID, TEXT);
+DROP FUNCTION IF EXISTS public.admin_start_tutti_frutti_round(UUID);
 DROP FUNCTION IF EXISTS public.get_tutti_frutti_admin_state(UUID);
 DROP FUNCTION IF EXISTS public.admin_get_tutti_frutti_state(UUID);
 DROP FUNCTION IF EXISTS public.admin_ensure_tutti_frutti_tokens(UUID);
@@ -3223,7 +3223,7 @@ BEGIN
   );
 
   INSERT INTO public.tutti_frutti_group_tokens (competition_id, group_id, token)
-  SELECT p_competition_id, g.id, encode(gen_random_bytes(24), 'hex')
+  SELECT p_competition_id, g.id, replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')
   FROM public.groups g
   WHERE g.competition_id = p_competition_id AND g.is_active = true
   ON CONFLICT (competition_id, group_id) DO NOTHING;
@@ -3289,7 +3289,7 @@ BEGIN
   ORDER BY g.display_order, g.name;
 
   INSERT INTO public.tutti_frutti_group_tokens (competition_id, group_id, token)
-  SELECT p_competition_id, g.id, encode(gen_random_bytes(24), 'hex')
+  SELECT p_competition_id, g.id, replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '')
   FROM public.groups g
   WHERE g.competition_id = p_competition_id AND g.is_active = true
   ON CONFLICT (competition_id, group_id) DO NOTHING;
