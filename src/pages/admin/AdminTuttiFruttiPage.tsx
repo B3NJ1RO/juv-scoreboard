@@ -12,6 +12,7 @@ import {
   formatTuttiSummaryClipboard,
   getRandomLetter,
   matchesStartingLetter,
+  resolveTuttiCountdown,
   resolveTuttiTimer,
 } from '@/domain/tuttiFrutti';
 import {
@@ -67,6 +68,7 @@ export const AdminTuttiFruttiPage: React.FC = () => {
     createMatch,
     startRound,
     lockRound,
+    beginRound,
     finishRound,
     scoreAnswer,
     publishRound,
@@ -154,9 +156,26 @@ export const AdminTuttiFruttiPage: React.FC = () => {
         round?.ends_at ?? null,
         round?.finish_count ?? 0,
         clockOffsetMs,
+        nowMs,
+        round?.duration_seconds ?? 120
+      ),
+    [
+      clockOffsetMs,
+      nowMs,
+      round?.duration_seconds,
+      round?.ends_at,
+      round?.finish_count,
+    ]
+  );
+
+  const countdown = useMemo(
+    () =>
+      resolveTuttiCountdown(
+        round?.starts_at ?? null,
+        clockOffsetMs,
         nowMs
       ),
-    [clockOffsetMs, nowMs, round?.ends_at, round?.finish_count]
+    [clockOffsetMs, nowMs, round?.starts_at]
   );
 
   const submittedByGroup = useMemo(() => {
@@ -216,9 +235,24 @@ export const AdminTuttiFruttiPage: React.FC = () => {
     const letter = rouletteLetter;
     const result = await lockRound(letter);
     if (result.success) {
-      showFeedback('success', `Letra fijada: ${letter}. ¡Comienza la ronda!`);
+      showFeedback(
+        'success',
+        `Letra fijada: ${letter}. Secciones listas; pulsa Comenzar para iniciar la cuenta regresiva.`
+      );
     } else {
       showFeedback('error', result.error ?? 'No se pudo fijar la letra.');
+    }
+  };
+
+  const handleBeginRound = async () => {
+    const result = await beginRound();
+    if (result.success) {
+      showFeedback(
+        'success',
+        'Cuenta regresiva iniciada: 3, 2, 1. Los campos se activarán al terminar.'
+      );
+    } else {
+      showFeedback('error', result.error ?? 'No se pudo comenzar la ronda.');
     }
   };
 
@@ -246,7 +280,7 @@ export const AdminTuttiFruttiPage: React.FC = () => {
   const handleCancelLetterRound = async () => {
     const result = await finishRound();
     if (result.success) {
-      showFeedback('success', 'Sorteo cancelado. Puedes iniciar otra ronda.');
+      showFeedback('success', 'Ronda cancelada. Puedes iniciar otra ronda.');
     } else {
       showFeedback('error', result.error ?? 'No se pudo cancelar la ronda.');
     }
@@ -880,7 +914,7 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                 {round && (
                   <Badge
                     variant={
-                      round.status === 'playing'
+                      round.status === 'playing' || round.status === 'reveal'
                         ? 'warning'
                         : round.status === 'review'
                           ? 'info'
@@ -891,13 +925,17 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                   >
                     {round.status === 'letter'
                       ? 'Sorteo de letra'
-                      : round.status === 'playing'
-                        ? `En juego ${timer.formattedTime}`
-                        : round.status === 'review'
-                          ? 'En revisión'
-                          : round.status === 'results'
-                            ? 'Resultados publicados'
-                            : 'Ronda cerrada'}
+                      : round.status === 'reveal'
+                        ? 'Secciones a completar'
+                        : round.status === 'playing'
+                          ? countdown.isCountingDown
+                            ? `Cuenta regresiva ${countdown.seconds}…`
+                            : `En juego ${timer.formattedTime}`
+                          : round.status === 'review'
+                            ? 'En revisión'
+                            : round.status === 'results'
+                              ? 'Resultados publicados'
+                              : 'Ronda cerrada'}
                   </Badge>
                 )}
               </div>
@@ -906,7 +944,7 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                 <EmptyState
                   icon="🎲"
                   title="Listo para la primera ronda"
-                  description="Inicia una ronda para sortear la letra. Después se elegirán 7 secciones al azar y arrancará el contador de 120 segundos."
+                  description="Inicia una ronda para sortear la letra. Al fijarla se mostrarán las 7 secciones a completar y podrás pulsar Comenzar para la cuenta regresiva 3, 2, 1 y el contador de 120 segundos."
                   actionLabel={isActing ? undefined : 'Iniciar ronda'}
                   onAction={() => void handleStartRound()}
                 />
@@ -962,8 +1000,115 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                 </div>
               )}
 
+              {round && round.status === 'reveal' && (
+                <div className="space-y-4">
+                  <div className="rounded-2xl border border-arena/50 bg-bg/80 p-4">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <motion.div
+                        key={`${round.id}-${round.letter}`}
+                        initial={{ scale: 0.75, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{
+                          type: 'spring',
+                          stiffness: 220,
+                          damping: 18,
+                        }}
+                        className="flex h-24 w-24 shrink-0 items-center justify-center rounded-2xl border-2 border-arena/60 bg-arena/10"
+                      >
+                        <span className="font-black leading-none text-arena text-[clamp(4rem,10vw,6rem)]">
+                          {round.letter}
+                        </span>
+                      </motion.div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted">
+                          Letra fijada · Ronda #{round.round_number}
+                        </p>
+                        <p className="text-base font-black text-ink">
+                          Secciones a completar
+                        </p>
+                        <p className="mt-1 text-xs text-muted">
+                          Los campos de los grupos permanecen bloqueados. Pulsa
+                          Comenzar para iniciar la cuenta regresiva 3, 2, 1; al
+                          terminar se activarán los campos y el contador de 120
+                          s.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-bold text-muted">
+                      7 secciones sorteadas para esta ronda
+                    </p>
+                    <ol className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {roundSections.map((section, index) => (
+                        <motion.li
+                          key={section.id}
+                          initial={{ opacity: 0, x: -16, scale: 0.95 }}
+                          animate={{ opacity: 1, x: 0, scale: 1 }}
+                          transition={{
+                            delay: index * 0.16,
+                            type: 'spring',
+                            stiffness: 240,
+                            damping: 20,
+                          }}
+                          className="flex items-center gap-2 rounded-xl border border-line bg-bg/50 px-3 py-2 text-sm font-semibold text-ink"
+                        >
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-arena/15 font-mono text-[11px] font-black text-arena">
+                            {index + 1}
+                          </span>
+                          <span className="truncate">{section.name}</span>
+                        </motion.li>
+                      ))}
+                    </ol>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      disabled={isActing}
+                      onClick={() => void handleBeginRound()}
+                    >
+                      Comenzar (3, 2, 1)
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="lg"
+                      disabled={isActing}
+                      onClick={() => void handleCancelLetterRound()}
+                    >
+                      Cancelar ronda
+                    </Button>
+                  </div>
+                </div>
+              )}
+
               {round && round.status === 'playing' && (
                 <div className="space-y-4">
+                  {countdown.isCountingDown && (
+                    <div className="rounded-2xl border border-arena/60 bg-arena/10 px-4 py-4 text-center">
+                      <p className="text-[11px] font-bold uppercase tracking-[0.25em] text-muted">
+                        Cuenta regresiva · campos bloqueados
+                      </p>
+                      <AnimatePresence mode="popLayout">
+                        <motion.span
+                          key={countdown.seconds}
+                          initial={{ opacity: 0, scale: 0.5 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 1.35 }}
+                          transition={{ duration: 0.2 }}
+                          className="my-1 block font-black leading-none text-arena text-6xl sm:text-7xl"
+                        >
+                          {countdown.seconds}
+                        </motion.span>
+                      </AnimatePresence>
+                      <p className="text-xs font-semibold text-muted">
+                        Los grupos podrán escribir y enviar recién cuando la
+                        cuenta llegue a 0.
+                      </p>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-[auto_minmax(0,1fr)]">
                     <div className="flex flex-col items-center justify-center rounded-2xl border border-arena/50 bg-bg/80 px-5 py-3">
                       <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-muted">
@@ -1063,10 +1208,12 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="lg"
-                    disabled={isActing}
+                    disabled={isActing || countdown.isCountingDown}
                     onClick={() => void handleFinishPlayingRound()}
                   >
-                    Finalizar ronda y revisar respuestas
+                    {countdown.isCountingDown
+                      ? 'Esperando inicio de la ronda…'
+                      : 'Finalizar ronda y revisar respuestas'}
                   </Button>
                 </div>
               )}

@@ -21,6 +21,7 @@ const RPC_NAMES = [
   'admin_start_tutti_frutti_match',
   'admin_start_tutti_frutti_round',
   'admin_lock_tutti_frutti_round',
+  'admin_begin_tutti_frutti_round',
   'admin_finish_tutti_frutti_round',
   'admin_score_tutti_frutti_answer',
   'admin_publish_tutti_frutti_round',
@@ -63,7 +64,7 @@ describe('Tutti Frutti - contrato SQL de migración 009', () => {
       migrationSql.match(
         /ARRAY\['Admin', 'Helper', 'Superadmin'\]::public\.user_role\[\]/g
       )?.length
-    ).toBeGreaterThanOrEqual(11);
+    ).toBeGreaterThanOrEqual(12);
     expect(migrationSql).toContain(
       "IF v_token.claimed_device_id IS NOT NULL\n     AND v_token.claimed_device_id <> p_device_id THEN"
     );
@@ -101,5 +102,18 @@ describe('Tutti Frutti - contrato SQL de migración 009', () => {
     );
     // Los puntos de Tutti Frutti nunca se insertan en score_movements.
     expect(migrationSql).not.toMatch(/INSERT INTO public\.score_movements/i);
+  });
+
+  it('revela secciones y bloquea respuestas durante la cuenta regresiva', () => {
+    expect(migrationSql).toContain("status = 'reveal'");
+    expect(migrationSql).toContain("v_starts_at := v_now + interval '3 seconds';");
+    expect(migrationSql).toContain(
+      "ends_at = v_starts_at + interval '120 seconds'"
+    );
+    expect(migrationSql).toContain(
+      'IF v_round.starts_at IS NOT NULL AND v_now < v_round.starts_at THEN'
+    );
+    expect(migrationSql).toContain('La ronda aún no ha comenzado.');
+    expect(schemaSql).toContain('FUNCTION public.admin_begin_tutti_frutti_round');
   });
 });

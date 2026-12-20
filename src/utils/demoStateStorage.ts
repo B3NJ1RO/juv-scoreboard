@@ -302,9 +302,10 @@ export interface DemoTuttiFruttiStore {
     match_id: string;
     round_number: number;
     letter: string;
-    status: 'letter' | 'playing' | 'review' | 'results' | 'closed';
+    status: 'letter' | 'reveal' | 'playing' | 'review' | 'results' | 'closed';
     duration_seconds: number;
     started_at: string | null;
+    starts_at: string | null;
     ends_at: string | null;
     finish_count: number;
     created_at: string;
@@ -398,7 +399,10 @@ export function readDemoTuttiFruttiStore(): DemoTuttiFruttiStore {
       tokens: parsed.tokens ?? defaultStore.tokens,
       matches: parsed.matches ?? defaultStore.matches,
       matchGroups: parsed.matchGroups ?? defaultStore.matchGroups,
-      rounds: parsed.rounds ?? defaultStore.rounds,
+      rounds: (parsed.rounds ?? defaultStore.rounds).map((round) => ({
+        ...round,
+        starts_at: round.starts_at ?? null,
+      })),
       roundSections: parsed.roundSections ?? defaultStore.roundSections,
       submissions: parsed.submissions ?? defaultStore.submissions,
       answers: parsed.answers ?? defaultStore.answers,

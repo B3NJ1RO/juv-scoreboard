@@ -16,7 +16,11 @@ import type {
   TuttiFruttiScore,
   SpanishLetter,
 } from '@/types/tuttiFrutti';
-import { SPANISH_ALPHABET, TUTTI_FRUTTI_SECTIONS_PER_ROUND } from '@/types/tuttiFrutti';
+import {
+  SPANISH_ALPHABET,
+  TUTTI_FRUTTI_COUNTDOWN_SECONDS,
+  TUTTI_FRUTTI_SECTIONS_PER_ROUND,
+} from '@/types/tuttiFrutti';
 import {
   DEMO_COMPETITION_ID,
   readDemoScoreboardStore,
@@ -457,6 +461,8 @@ function demoBuildPlayerState(
           letter: round.letter,
           status: round.status,
           endsAt: round.ends_at,
+          startsAt: round.starts_at ?? null,
+          durationSeconds: round.duration_seconds ?? 120,
           finishCount: round.finish_count,
           multiplier: Math.pow(2, round.finish_count),
         }
@@ -762,6 +768,17 @@ export class TuttiFruttiService {
     return parseAction(data, error, 'No se pudo fijar la letra de la ronda.');
   }
 
+  async beginRound(roundId: string): Promise<TuttiFruttiActionResult> {
+    if (!isSupabaseConfigured()) {
+      return demoBeginRound(roundId);
+    }
+    const { data, error } = await getSupabaseClient().rpc(
+      'admin_begin_tutti_frutti_round',
+      { p_round_id: roundId }
+    );
+    return parseAction(data, error, 'No se pudo comenzar la ronda.');
+  }
+
   async finishRound(roundId: string): Promise<TuttiFruttiActionResult> {
     if (!isSupabaseConfigured()) {
       return demoFinishRound(roundId);
@@ -989,7 +1006,7 @@ function demoStartRound(
     .filter((round) => round.match_id === matchId)
     .sort((a, b) => b.round_number - a.round_number);
   const last = rounds[0];
-  if (last && ['letter', 'playing', 'review'].includes(last.status)) {
+  if (last && ['letter', 'reveal', 'playing', 'review'].includes(last.status)) {
     return {
       success: false,
       error: 'Termina o cancela la ronda actual antes de iniciar otra.',
@@ -1003,6 +1020,7 @@ function demoStartRound(
     status: 'letter',
     duration_seconds: 120,
     started_at: null,
+    starts_at: null,
     ends_at: null,
     finish_count: 0,
     created_at: nowIso(),
@@ -1055,12 +1073,50 @@ function demoLockRound(
     });
   });
 
-  const now = Date.now();
   round.letter = normalized;
+  round.status = 'reveal';
+  round.duration_seconds = 120;
+  round.started_at = null;
+  round.starts_at = null;
+  round.ends_at = null;
+  round.finish_count = 0;
+  writeDemoTuttiFruttiStore(store);
+  return { success: true, data: { round: { ...round } } };
+}
+
+function demoBeginRound(
+  roundId: string
+): TuttiFruttiActionResult<{ round: TuttiFruttiRoundRow }> {
+  const store = readDemoTuttiFruttiStore();
+  const round = store.rounds.find((item) => item.id === roundId);
+  if (!round) return { success: false, error: 'Ronda no encontrada.' };
+  if (round.status !== 'reveal') {
+    return {
+      success: false,
+      error: 'La letra de la ronda aún no está lista o la ronda ya comenzó.',
+    };
+  }
+  const match = store.matches.find((item) => item.id === round.match_id);
+  if (!match || match.status !== 'active') {
+    return { success: false, error: 'La partida ya está finalizada.' };
+  }
+  const sectionsCount = store.roundSections.filter(
+    (row) => row.round_id === roundId
+  ).length;
+  if (sectionsCount < TUTTI_FRUTTI_SECTIONS_PER_ROUND) {
+    return {
+      success: false,
+      error: 'La ronda no tiene 7 secciones sorteadas.',
+    };
+  }
+
+  const now = Date.now();
+  const startsAt = now + TUTTI_FRUTTI_COUNTDOWN_SECONDS * 1_000;
   round.status = 'playing';
   round.duration_seconds = 120;
   round.started_at = new Date(now).toISOString();
-  round.ends_at = new Date(now + 120_000).toISOString();
+  round.starts_at = new Date(startsAt).toISOString();
+  round.ends_at = new Date(startsAt + 120_000).toISOString();
   round.finish_count = 0;
   writeDemoTuttiFruttiStore(store);
   return { success: true, data: { round: { ...round } } };
@@ -1070,7 +1126,7 @@ function demoFinishRound(roundId: string): TuttiFruttiActionResult {
   const store = readDemoTuttiFruttiStore();
   const round = store.rounds.find((item) => item.id === roundId);
   if (!round) return { success: false, error: 'Ronda no encontrada.' };
-  if (round.status === 'letter') {
+  if (round.status === 'letter' || round.status === 'reveal') {
     round.status = 'closed';
   } else if (round.status === 'playing') {
     round.status = 'review';
@@ -1118,7 +1174,7 @@ function demoPublishRound(roundId: string): TuttiFruttiActionResult {
   const store = readDemoTuttiFruttiStore();
   const round = store.rounds.find((item) => item.id === roundId);
   if (!round) return { success: false, error: 'Ronda no encontrada.' };
-  if (round.status === 'playing' || round.status === 'letter') {
+  if (round.status === 'playing' || round.status === 'letter' || round.status === 'reveal') {
     return {
       success: false,
       error: 'Finaliza la ronda antes de publicar resultados.',
@@ -1141,7 +1197,7 @@ function demoFinishMatch(
   for (const round of store.rounds) {
     if (
       round.match_id === matchId &&
-      ['letter', 'playing', 'review'].includes(round.status)
+      ['letter', 'reveal', 'playing', 'review'].includes(round.status)
     ) {
       round.status = 'closed';
     }
@@ -1189,6 +1245,15 @@ function demoSubmitAnswers(
   }
 
   const nowMs = Date.now();
+  if (round.starts_at) {
+    const startsMs = Date.parse(round.starts_at);
+    if (Number.isFinite(startsMs) && nowMs < startsMs) {
+      return {
+        success: false,
+        error: 'La ronda aún no ha comenzado. Espera la cuenta regresiva.',
+      };
+    }
+  }
   const endsMs = round.ends_at ? Date.parse(round.ends_at) : NaN;
   if (!Number.isFinite(endsMs) || nowMs > endsMs) {
     return { success: false, error: 'El tiempo de la ronda ha terminado.' };

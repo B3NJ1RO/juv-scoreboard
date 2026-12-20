@@ -532,6 +532,12 @@ export type Database = {
         };
         Returns: Json;
       };
+      admin_begin_tutti_frutti_round: {
+        Args: {
+          p_round_id: string;
+        };
+        Returns: Json;
+      };
       admin_finish_tutti_frutti_round: {
         Args: {
           p_round_id: string;

@@ -34,6 +34,7 @@ export interface TuttiFruttiAdminHookState {
   createMatch: (name: string) => Promise<TuttiFruttiActionResult>;
   startRound: () => Promise<TuttiFruttiActionResult>;
   lockRound: (letter: string) => Promise<TuttiFruttiActionResult>;
+  beginRound: (roundId?: string) => Promise<TuttiFruttiActionResult>;
   finishRound: (roundId?: string) => Promise<TuttiFruttiActionResult>;
   scoreAnswer: (
     answerId: string,
@@ -347,6 +348,21 @@ export function useTuttiFruttiAdmin(): TuttiFruttiAdminHookState {
     [execute]
   );
 
+  const beginRound = useCallback(
+    (roundId?: string) =>
+      execute('round:begin', () => {
+        const target = roundId ?? adminStateRef.current?.round?.id;
+        if (!target) {
+          return Promise.resolve({
+            success: false,
+            error: 'No hay una ronda con letra fijada.',
+          });
+        }
+        return tuttiFruttiService.beginRound(target);
+      }),
+    [execute]
+  );
+
   const finishRound = useCallback(
     (roundId?: string) =>
       execute('round:finish', () => {
@@ -431,6 +447,7 @@ export function useTuttiFruttiAdmin(): TuttiFruttiAdminHookState {
     createMatch,
     startRound,
     lockRound,
+    beginRound,
     finishRound,
     scoreAnswer,
     publishRound,

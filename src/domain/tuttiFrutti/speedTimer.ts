@@ -1,8 +1,51 @@
+import { TUTTI_FRUTTI_COUNTDOWN_SECONDS } from '@/types/tuttiFrutti';
+
 export interface TuttiTimerSnapshot {
   remainingSeconds: number;
   isExpired: boolean;
   multiplier: number;
   formattedTime: string; // "MM:SS" o "SS"
+}
+
+export interface TuttiCountdownSnapshot {
+  isCountingDown: boolean;
+  seconds: number; // 3, 2, 1 mientras la cuenta regresiva está activa; 0 si terminó
+  isReady: boolean;
+}
+
+/**
+ * Cuenta regresiva 3-2-1 previa al inicio de la ronda.
+ * Si no hay `startsAt` (rondas antiguas o fase de revelado), se considera lista
+ * para no romper el estado; el bloqueo de fase se controla por `status`.
+ */
+export function resolveTuttiCountdown(
+  startsAtIso: string | null | undefined,
+  clockOffsetMs = 0,
+  clientNowMs = Date.now()
+): TuttiCountdownSnapshot {
+  if (!startsAtIso) {
+    return { isCountingDown: false, seconds: 0, isReady: true };
+  }
+
+  const startsAtMs = new Date(startsAtIso).getTime();
+  if (Number.isNaN(startsAtMs)) {
+    return { isCountingDown: false, seconds: 0, isReady: true };
+  }
+
+  const effectiveServerNowMs = clientNowMs + clockOffsetMs;
+  const diffMs = startsAtMs - effectiveServerNowMs;
+  if (diffMs <= 0) {
+    return { isCountingDown: false, seconds: 0, isReady: true };
+  }
+
+  return {
+    isCountingDown: true,
+    seconds: Math.min(
+      TUTTI_FRUTTI_COUNTDOWN_SECONDS,
+      Math.ceil(diffMs / 1000)
+    ),
+    isReady: false,
+  };
 }
 
 /**
@@ -34,7 +77,8 @@ export function resolveTuttiTimer(
   endsAtIso: string | null,
   finishCount: number,
   clockOffsetMs = 0,
-  clientNowMs = Date.now()
+  clientNowMs = Date.now(),
+  maxRemainingSeconds?: number
 ): TuttiTimerSnapshot {
   const multiplier = calculateTuttiMultiplier(finishCount);
   if (!endsAtIso) {
@@ -58,7 +102,16 @@ export function resolveTuttiTimer(
 
   const effectiveServerNowMs = clientNowMs + clockOffsetMs;
   const diffMs = endsAtMs - effectiveServerNowMs;
-  const remainingSeconds = Math.max(0, Math.ceil(diffMs / 1000));
+  let remainingSeconds = Math.max(0, Math.ceil(diffMs / 1000));
+  if (
+    typeof maxRemainingSeconds === 'number' &&
+    Number.isFinite(maxRemainingSeconds)
+  ) {
+    remainingSeconds = Math.min(
+      remainingSeconds,
+      Math.max(0, Math.floor(maxRemainingSeconds))
+    );
+  }
   const isExpired = remainingSeconds <= 0;
 
   const minutes = Math.floor(remainingSeconds / 60);

@@ -1,5 +1,6 @@
 export type TuttiFruttiRoundStatus =
   | 'letter'
+  | 'reveal'
   | 'playing'
   | 'review'
   | 'results'
@@ -43,6 +44,7 @@ export type SpanishLetter = (typeof SPANISH_ALPHABET)[number];
 
 export const TUTTI_FRUTTI_SECTIONS_PER_ROUND = 7;
 export const TUTTI_FRUTTI_ROUND_DURATION_SECONDS = 120;
+export const TUTTI_FRUTTI_COUNTDOWN_SECONDS = 3;
 
 export interface TuttiFruttiSectionRow {
   id: string;
@@ -90,6 +92,7 @@ export interface TuttiFruttiRoundRow {
   status: TuttiFruttiRoundStatus;
   duration_seconds: number;
   started_at: string | null;
+  starts_at: string | null;
   ends_at: string | null;
   finish_count: number;
   created_at: string;
@@ -234,6 +237,8 @@ export interface TuttiFruttiPlayerState {
     letter: string;
     status: TuttiFruttiRoundStatus;
     endsAt: string | null;
+    startsAt: string | null;
+    durationSeconds: number;
     finishCount: number;
     multiplier: number;
   } | null;

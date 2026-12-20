@@ -4,6 +4,7 @@ import type { TuttiFruttiDisplayState } from '@/types/tuttiFrutti';
 import {
   calculateTuttiRanking,
   getRandomLetter,
+  resolveTuttiCountdown,
   resolveTuttiTimer,
 } from '@/domain/tuttiFrutti';
 import { LoadingScreen } from '@/components/common';
@@ -58,9 +59,26 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
         round?.ends_at ?? null,
         round?.finish_count ?? 0,
         clockOffsetMs,
+        nowMs,
+        round?.duration_seconds ?? 120
+      ),
+    [
+      clockOffsetMs,
+      nowMs,
+      round?.duration_seconds,
+      round?.ends_at,
+      round?.finish_count,
+    ]
+  );
+
+  const countdown = useMemo(
+    () =>
+      resolveTuttiCountdown(
+        round?.starts_at ?? null,
+        clockOffsetMs,
         nowMs
       ),
-    [clockOffsetMs, nowMs, round?.ends_at, round?.finish_count]
+    [clockOffsetMs, nowMs, round?.starts_at]
   );
 
   const submissionsByGroup = useMemo(() => {
@@ -185,7 +203,119 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
     );
   }
 
+  if (round.status === 'reveal') {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[clamp(0.5rem,1.2vh,1.1rem)] overflow-y-auto px-4 py-2 text-center">
+        <p className="text-[clamp(0.65rem,1vw,1rem)] font-bold uppercase tracking-[0.35em] text-muted">
+          {match.name} · Ronda #{round.round_number}
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-[clamp(0.8rem,2vw,1.8rem)]">
+          <motion.div
+            key={`${round.id}-${round.letter}`}
+            initial={{ scale: 0.7, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: 'spring', stiffness: 200, damping: 18 }}
+            className="flex h-[clamp(5.5rem,18vh,10rem)] w-[clamp(5.5rem,18vh,10rem)] items-center justify-center rounded-3xl border-2 border-arena/60 bg-arena/10"
+          >
+            <span className="font-black leading-none text-arena text-[clamp(4rem,14vw,8.5rem)]">
+              {round.letter}
+            </span>
+          </motion.div>
+          <div className="text-left">
+            <p className="text-[clamp(0.6rem,0.85vw,0.85rem)] font-bold uppercase tracking-[0.3em] text-muted">
+              Letra fijada
+            </p>
+            <p className="text-[clamp(1.1rem,2vw,1.8rem)] font-black text-ink">
+              Secciones a completar
+            </p>
+            <p className="text-[clamp(0.62rem,0.85vw,0.85rem)] text-muted">
+              El operador iniciará la cuenta regresiva 3, 2, 1
+            </p>
+          </div>
+        </div>
+
+        <ol className="grid w-full max-w-5xl grid-cols-1 gap-[clamp(0.35rem,0.8vw,0.7rem)] sm:grid-cols-2 lg:grid-cols-3">
+          {sections.map((section, index) => (
+            <motion.li
+              key={section.id}
+              initial={{ opacity: 0, y: 18, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{
+                delay: index * 0.18,
+                type: 'spring',
+                stiffness: 210,
+                damping: 20,
+              }}
+              className="flex items-center gap-2 rounded-2xl border border-arena/40 bg-surface/85 px-[clamp(0.6rem,1.1vw,1rem)] py-[clamp(0.45rem,1vh,0.8rem)] text-left"
+            >
+              <span className="flex h-[clamp(1.7rem,3.2vh,2.4rem)] w-[clamp(1.7rem,3.2vh,2.4rem)] shrink-0 items-center justify-center rounded-xl bg-arena/20 font-mono text-[clamp(0.65rem,0.95vw,0.95rem)] font-black text-arena">
+                {index + 1}
+              </span>
+              <span className="min-w-0 text-[clamp(0.68rem,1.05vw,1.05rem)] font-bold leading-tight text-ink">
+                {section.name}
+              </span>
+            </motion.li>
+          ))}
+        </ol>
+
+        <p className="rounded-full border border-line bg-surface/80 px-4 py-1.5 text-[clamp(0.58rem,0.82vw,0.82rem)] font-semibold text-muted">
+          🔒 Campos bloqueados hasta que termine la cuenta regresiva
+        </p>
+      </div>
+    );
+  }
+
   if (round.status === 'playing') {
+    if (countdown.isCountingDown) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[clamp(0.6rem,1.4vh,1.2rem)] overflow-y-auto px-4 py-2 text-center">
+          <p className="text-[clamp(0.65rem,1vw,1rem)] font-bold uppercase tracking-[0.35em] text-muted">
+            {match.name} · Ronda #{round.round_number}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-[clamp(0.8rem,2vw,1.8rem)]">
+            <div className="flex h-[clamp(5rem,16vh,9rem)] w-[clamp(5rem,16vh,9rem)] items-center justify-center rounded-3xl border-2 border-arena/60 bg-arena/10">
+              <span className="font-black leading-none text-arena text-[clamp(3.5rem,12vw,7.5rem)]">
+                {round.letter}
+              </span>
+            </div>
+            <div className="text-center sm:text-left">
+              <p className="text-[clamp(0.65rem,1vw,1rem)] font-bold uppercase tracking-[0.3em] text-muted">
+                La ronda comienza en
+              </p>
+              <AnimatePresence mode="popLayout">
+                <motion.span
+                  key={countdown.seconds}
+                  initial={{ opacity: 0, scale: 0.45 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 1.45 }}
+                  transition={{ duration: 0.22 }}
+                  className="block font-black leading-none text-arena text-[clamp(5rem,18vw,12rem)]"
+                >
+                  {countdown.seconds}
+                </motion.span>
+              </AnimatePresence>
+              <p className="text-[clamp(0.62rem,0.9vw,0.9rem)] font-semibold text-muted">
+                Los campos se activarán al llegar a 0
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap justify-center gap-[clamp(0.3rem,0.6vw,0.6rem)]">
+            {sections.map((section, index) => (
+              <span
+                key={section.id}
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/80 px-3 py-1 text-[clamp(0.58rem,0.85vw,0.85rem)] font-semibold text-ink"
+              >
+                <span className="font-mono font-black text-arena">
+                  {index + 1}
+                </span>
+                {section.name}
+              </span>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-[clamp(0.5rem,1.1vh,1rem)] overflow-y-auto pr-1">
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface/85 px-4 py-2">

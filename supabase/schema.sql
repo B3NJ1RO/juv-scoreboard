@@ -2364,17 +2364,19 @@ GRANT EXECUTE ON FUNCTION public.admin_clear_score_movements(UUID) TO authentica
 --   2. Al crear la partida se congela la lista de grupos y se aseguran tokens fijos
 --      (un QR por grupo). El primer dispositivo que abre el token lo reclama.
 --   3. "Iniciar ronda" crea la ronda en estado 'letter' (ruleta de letras).
---   4. "Detener letra" fija la letra, pasa a 'playing', elige 7 secciones al azar
---      y arranca un contador de 120 s.
---   5. Cada envío de un grupo incrementa finish_count y reduce a la mitad el
+--   4. "Detener letra" fija la letra, elige 7 secciones al azar y pasa a
+--      'reveal' para mostrar animadamente las secciones a completar.
+--   5. "Comenzar ronda" inicia la cuenta regresiva 3-2-1: pasa a 'playing' con
+--      starts_at = now() + 3 s y ends_at = starts_at + 120 s. Los campos de
+--      respuesta permanecen bloqueados hasta que termina la cuenta regresiva.
+--   6. Cada envío de un grupo incrementa finish_count y reduce a la mitad el
 --      tiempo restante (aceleración x2, x4, x8...).
---   6. "Finalizar ronda" pasa a 'review': el operador puntúa cada respuesta con
+--   7. "Finalizar ronda" pasa a 'review': el operador puntúa cada respuesta con
 --      0, +50 o +100. La proyección muestra el avance en vivo.
---   7. "Publicar resultados de ronda" pasa a 'results' y muestra el podio.
---   8. "Terminar partida" cierra la partida; los totales se muestran en un
+--   8. "Publicar resultados de ronda" pasa a 'results' y muestra el podio.
+--   9. "Terminar partida" cierra la partida; los totales se muestran en un
 --      resumen manual para copiar al marcador general (no escribe en
 --      score_movements).
-
 
 -- ------------------------------------------------------------------------------
 -- 0. Limpieza de definiciones previas (re-aplicación segura)
@@ -2391,6 +2393,7 @@ DROP FUNCTION IF EXISTS public.admin_get_tutti_frutti_state(UUID);
 DROP FUNCTION IF EXISTS public.admin_ensure_tutti_frutti_tokens(UUID);
 DROP FUNCTION IF EXISTS public.admin_start_tutti_frutti_match(UUID, TEXT);
 DROP FUNCTION IF EXISTS public.admin_lock_tutti_frutti_round(UUID, TEXT);
+DROP FUNCTION IF EXISTS public.admin_begin_tutti_frutti_round(UUID);
 DROP FUNCTION IF EXISTS public.admin_finish_tutti_frutti_round(UUID);
 DROP FUNCTION IF EXISTS public.admin_score_tutti_frutti_answer(UUID, INT);
 DROP FUNCTION IF EXISTS public.admin_publish_tutti_frutti_round(UUID);
@@ -2480,14 +2483,24 @@ CREATE TABLE IF NOT EXISTS public.tutti_frutti_rounds (
   round_number INT NOT NULL,
   letter TEXT NOT NULL CHECK (length(letter) = 1),
   status TEXT NOT NULL DEFAULT 'letter'
-    CHECK (status IN ('letter', 'playing', 'review', 'results', 'closed')),
+    CHECK (status IN ('letter', 'reveal', 'playing', 'review', 'results', 'closed')),
   duration_seconds INT NOT NULL DEFAULT 120 CHECK (duration_seconds > 0),
   started_at TIMESTAMPTZ,
+  starts_at TIMESTAMPTZ,
   ends_at TIMESTAMPTZ,
   finish_count INT NOT NULL DEFAULT 0 CHECK (finish_count >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
   UNIQUE (match_id, round_number)
 );
+
+-- Actualización idempotente para bases donde la migración 009 ya existía.
+ALTER TABLE public.tutti_frutti_rounds
+  ADD COLUMN IF NOT EXISTS starts_at TIMESTAMPTZ;
+ALTER TABLE public.tutti_frutti_rounds
+  DROP CONSTRAINT IF EXISTS tutti_frutti_rounds_status_check;
+ALTER TABLE public.tutti_frutti_rounds
+  ADD CONSTRAINT tutti_frutti_rounds_status_check
+  CHECK (status IN ('letter', 'reveal', 'playing', 'review', 'results', 'closed'));
 
 CREATE INDEX IF NOT EXISTS idx_tutti_frutti_rounds_match_status
   ON public.tutti_frutti_rounds(match_id, status);
@@ -2902,6 +2915,8 @@ BEGIN
       'letter', v_round.letter,
       'status', v_round.status,
       'endsAt', v_round.ends_at,
+      'startsAt', v_round.starts_at,
+      'durationSeconds', v_round.duration_seconds,
       'finishCount', v_round.finish_count,
       'multiplier', POWER(2, v_round.finish_count)::INT
     ) END,
@@ -3011,6 +3026,10 @@ BEGIN
   END IF;
 
   v_now := now();
+
+  IF v_round.starts_at IS NOT NULL AND v_now < v_round.starts_at THEN
+    RETURN jsonb_build_object('success', false, 'error', 'La ronda aún no ha comenzado. Espera la cuenta regresiva.');
+  END IF;
 
   IF v_round.ends_at IS NULL OR v_now > v_round.ends_at THEN
     RETURN jsonb_build_object('success', false, 'error', 'El tiempo de la ronda ha terminado.');
@@ -3335,7 +3354,7 @@ BEGIN
   ORDER BY r.round_number DESC
   LIMIT 1;
 
-  IF v_last.id IS NOT NULL AND v_last.status IN ('letter', 'playing', 'review') THEN
+  IF v_last.id IS NOT NULL AND v_last.status IN ('letter', 'reveal', 'playing', 'review') THEN
     RETURN jsonb_build_object('success', false, 'error', 'Termina o cancela la ronda actual antes de iniciar otra.');
   END IF;
 
@@ -3353,7 +3372,7 @@ BEGIN
 END;
 $$;
 
--- 10.10 Detener letra: fija letra, elige 7 secciones y arranca 120 s
+-- 10.10 Detener letra: fija letra, elige 7 secciones y pasa a 'reveal'
 CREATE FUNCTION public.admin_lock_tutti_frutti_round(
   p_round_id UUID,
   p_letter TEXT
@@ -3368,7 +3387,6 @@ DECLARE
   v_round public.tutti_frutti_rounds%ROWTYPE;
   v_match public.tutti_frutti_matches%ROWTYPE;
   v_letter TEXT;
-  v_now TIMESTAMPTZ;
   v_sections_count INT;
   v_active_count INT;
 BEGIN
@@ -3434,14 +3452,13 @@ BEGIN
   FROM public.tutti_frutti_round_sections rs
   WHERE rs.round_id = p_round_id;
 
-  v_now := now();
-
   UPDATE public.tutti_frutti_rounds
   SET letter = v_letter,
-      status = 'playing',
+      status = 'reveal',
       duration_seconds = 120,
-      started_at = v_now,
-      ends_at = v_now + interval '120 seconds',
+      started_at = NULL,
+      starts_at = NULL,
+      ends_at = NULL,
       finish_count = 0
   WHERE id = p_round_id
   RETURNING * INTO v_round;
@@ -3450,6 +3467,75 @@ BEGIN
     'success', true,
     'round', to_jsonb(v_round),
     'sectionsCount', v_sections_count
+  );
+END;
+$$;
+
+-- 10.10b Comenzar ronda: cuenta regresiva 3-2-1 y luego 120 s de juego
+CREATE FUNCTION public.admin_begin_tutti_frutti_round(p_round_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid UUID;
+  v_round public.tutti_frutti_rounds%ROWTYPE;
+  v_match public.tutti_frutti_matches%ROWTYPE;
+  v_now TIMESTAMPTZ;
+  v_starts_at TIMESTAMPTZ;
+  v_sections_count INT;
+BEGIN
+  v_uid := public.require_active_operator(
+    ARRAY['Admin', 'Helper', 'Superadmin']::public.user_role[]
+  );
+
+  SELECT * INTO v_round
+  FROM public.tutti_frutti_rounds r
+  WHERE r.id = p_round_id
+  FOR UPDATE;
+
+  IF v_round.id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Ronda no encontrada.');
+  END IF;
+
+  SELECT * INTO v_match
+  FROM public.tutti_frutti_matches m
+  WHERE m.id = v_round.match_id;
+
+  IF v_match.status <> 'active' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'La partida ya está finalizada.');
+  END IF;
+
+  IF v_round.status <> 'reveal' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'La letra de la ronda aún no está lista o la ronda ya comenzó.');
+  END IF;
+
+  SELECT COUNT(*) INTO v_sections_count
+  FROM public.tutti_frutti_round_sections rs
+  WHERE rs.round_id = p_round_id;
+
+  IF v_sections_count < 7 THEN
+    RETURN jsonb_build_object('success', false, 'error', 'La ronda no tiene 7 secciones sorteadas.');
+  END IF;
+
+  v_now := now();
+  v_starts_at := v_now + interval '3 seconds';
+
+  UPDATE public.tutti_frutti_rounds
+  SET status = 'playing',
+      duration_seconds = 120,
+      started_at = v_now,
+      starts_at = v_starts_at,
+      ends_at = v_starts_at + interval '120 seconds',
+      finish_count = 0
+  WHERE id = p_round_id
+  RETURNING * INTO v_round;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'round', to_jsonb(v_round),
+    'countdownSeconds', 3
   );
 END;
 $$;
@@ -3479,7 +3565,7 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Ronda no encontrada.');
   END IF;
 
-  IF v_round.status = 'letter' THEN
+  IF v_round.status IN ('letter', 'reveal') THEN
     v_new_status := 'closed';
   ELSIF v_round.status = 'playing' THEN
     v_new_status := 'review';
@@ -3579,7 +3665,7 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'Ronda no encontrada.');
   END IF;
 
-  IF v_round.status = 'playing' OR v_round.status = 'letter' THEN
+  IF v_round.status IN ('letter', 'reveal', 'playing') THEN
     RETURN jsonb_build_object('success', false, 'error', 'Finaliza la ronda antes de publicar resultados.');
   END IF;
 
@@ -3627,7 +3713,7 @@ BEGIN
   UPDATE public.tutti_frutti_rounds
   SET status = 'closed'
   WHERE match_id = p_match_id
-    AND status IN ('letter', 'playing', 'review');
+    AND status IN ('letter', 'reveal', 'playing', 'review');
 
   UPDATE public.tutti_frutti_matches
   SET status = 'finished',
@@ -3714,6 +3800,9 @@ GRANT EXECUTE ON FUNCTION public.admin_start_tutti_frutti_round(UUID) TO authent
 
 REVOKE ALL ON FUNCTION public.admin_lock_tutti_frutti_round(UUID, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_lock_tutti_frutti_round(UUID, TEXT) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_begin_tutti_frutti_round(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_begin_tutti_frutti_round(UUID) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.admin_finish_tutti_frutti_round(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_finish_tutti_frutti_round(UUID) TO authenticated;
