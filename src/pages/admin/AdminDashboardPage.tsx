@@ -48,6 +48,7 @@ export const AdminDashboardPage: React.FC = () => {
     undoMovement,
     pendingGroupIds,
     pendingMovementIds,
+    pendingSyncMovementIds,
     isBulkPending,
   } = useAdminScoreboard();
 
@@ -95,7 +96,9 @@ export const AdminDashboardPage: React.FC = () => {
     if (result.success) {
       showFeedback({
         type: 'success',
-        message: `${formatGroupDelta(delta)} registrados en ${group?.name ?? 'el grupo'}.`,
+        message: result.queued
+          ? `${formatGroupDelta(delta)} guardados en ${group?.name ?? 'el grupo'} sin conexión. Pendiente de sincronizar.`
+          : `${formatGroupDelta(delta)} registrados en ${group?.name ?? 'el grupo'}.`,
       });
     } else {
       showFeedback({
@@ -143,7 +146,9 @@ export const AdminDashboardPage: React.FC = () => {
     if (result.success) {
       showFeedback({
         type: 'success',
-        message: `${formatGroupDelta(validation.value)} registrados en ${customGroup.name}.`,
+        message: result.queued
+          ? `${formatGroupDelta(validation.value)} guardados en ${customGroup.name} sin conexión. Pendiente de sincronizar.`
+          : `${formatGroupDelta(validation.value)} registrados en ${customGroup.name}.`,
       });
       setCustomGroup(null);
       setCustomError(null);
@@ -157,7 +162,9 @@ export const AdminDashboardPage: React.FC = () => {
     if (result.success) {
       showFeedback({
         type: 'success',
-        message: `${formatGroupDelta(delta)} aplicados a todos los grupos activos.`,
+        message: result.queued
+          ? `${formatGroupDelta(delta)} guardados sin conexión para los grupos activos. Pendiente de sincronizar.`
+          : `${formatGroupDelta(delta)} aplicados a todos los grupos activos.`,
       });
     } else {
       showFeedback({
@@ -185,7 +192,11 @@ export const AdminDashboardPage: React.FC = () => {
     if (result.success) {
       showFeedback({
         type: 'success',
-        message: `Movimiento de ${formatGroupDelta(undoTarget.entry.points)} revertido en ${undoTarget.groupName}.`,
+        message: result.cancelledOffline
+          ? 'Movimiento local pendiente cancelado antes de enviarse al servidor.'
+          : result.queued
+            ? `Reversión de ${formatGroupDelta(undoTarget.entry.points)} guardada sin conexión en ${undoTarget.groupName}. Pendiente de sincronizar.`
+            : `Movimiento de ${formatGroupDelta(undoTarget.entry.points)} revertido en ${undoTarget.groupName}.`,
       });
       setUndoTarget(null);
     } else {
@@ -388,6 +399,7 @@ export const AdminDashboardPage: React.FC = () => {
                   profiles={profiles}
                   canUndo={permissions.canUndoMovements}
                   pendingMovementIds={pendingMovementIds}
+                  pendingSyncMovementIds={pendingSyncMovementIds}
                   scoreEpoch={competition?.score_epoch ?? 0}
                   onUndoClick={openUndoModal}
                   maxItems={6}

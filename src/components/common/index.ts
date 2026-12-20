@@ -6,3 +6,4 @@ export * from './EmptyState';
 export * from './Modal';
 export * from './StatCard';
 export * from './ScoreBadge';
+export * from './InstallPwaButton';

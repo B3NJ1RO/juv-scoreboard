@@ -66,6 +66,8 @@ export type ScoreMovementRow = {
   undone_by: string | null;
   related_movement_id: string | null;
   score_epoch: number;
+  client_operation_id?: string | null;
+  undo_client_operation_id?: string | null;
   created_at: string;
 };
 
@@ -224,6 +226,8 @@ export type Database = {
           undone_by?: string | null;
           related_movement_id?: string | null;
           score_epoch?: number;
+          client_operation_id?: string | null;
+          undo_client_operation_id?: string | null;
           created_at?: string;
         };
         Update: {
@@ -239,6 +243,8 @@ export type Database = {
           undone_by?: string | null;
           related_movement_id?: string | null;
           score_epoch?: number;
+          client_operation_id?: string | null;
+          undo_client_operation_id?: string | null;
         };
         Relationships: [];
       };
@@ -365,6 +371,7 @@ export type Database = {
           p_points: number;
           p_operation_type?: 'quick' | 'custom';
           p_reason?: string | null;
+          p_client_operation_id?: string | null;
         };
         Returns: ScoreMovementRow;
       };
@@ -373,12 +380,14 @@ export type Database = {
           p_competition_id: string;
           p_points: number;
           p_reason?: string | null;
+          p_client_operation_id?: string | null;
         };
         Returns: ScoreMovementRow[];
       };
       admin_undo_score_movement: {
         Args: {
           p_movement_id: string;
+          p_client_operation_id?: string | null;
         };
         Returns: ScoreMovementRow;
       };

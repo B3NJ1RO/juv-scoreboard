@@ -4,7 +4,9 @@ import { AnimatePresence, motion } from 'framer-motion';
 import type { UserRole } from '@/types';
 import { USER_ROLES } from '@/utils';
 import { Badge } from '@/components/common/Badge';
-import { useAuth } from '@/hooks';
+import { InstallPwaButton } from '@/components/common/InstallPwaButton';
+import { OfflineSyncStatus } from '@/components/admin/OfflineSyncStatus';
+import { useAuth, useOfflineSync } from '@/hooks';
 
 interface NavItem {
   to: string;
@@ -43,6 +45,7 @@ const NAV_ITEMS: NavItem[] = [
 
 export const AdminLayout: React.FC = () => {
   const { role, user, isConfigured, setSimulatedRole, signOut } = useAuth();
+  const { isOnline, syncState } = useOfflineSync();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -132,16 +135,25 @@ export const AdminLayout: React.FC = () => {
             ))}
           </select>
         </div>
-      ) : (
+      ) : isOnline ? (
         <div className="flex items-center gap-2">
           <span className="h-2 w-2 rounded-full bg-salvia shadow-[0_0_6px_rgba(148,149,135,0.8)]" />
-          <span>Supabase conectado</span>
+          <span>
+            {syncState.queuedCount > 0
+              ? `En línea · ${syncState.queuedCount} pendiente(s)`
+              : 'Supabase conectado'}
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-arena" />
+          <span>Sin conexión · caché local</span>
         </div>
       )}
       <p className="text-[11px] leading-relaxed text-muted/80">
-        Scoreboard Juvenil · Etapa 7.5
+        Scoreboard Juvenil · Etapa 8
         <br />
-        Control de proyección, contador y cuentas.
+        PWA offline, sincronización segura y auditoría.
       </p>
     </div>
   );
@@ -258,6 +270,7 @@ export const AdminLayout: React.FC = () => {
                 {email}
               </span>
               <Badge variant="info">{role}</Badge>
+              <InstallPwaButton />
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
@@ -276,6 +289,7 @@ export const AdminLayout: React.FC = () => {
             </span>
             <div className="flex shrink-0 items-center gap-2">
               <Badge variant="info">{role}</Badge>
+              <InstallPwaButton />
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
@@ -290,6 +304,7 @@ export const AdminLayout: React.FC = () => {
 
         <main className="min-w-0 flex-1 px-3 py-5 sm:px-6 sm:py-7">
           <div className="mx-auto w-full min-w-0 max-w-[1440px]">
+            <OfflineSyncStatus />
             {!isConfigured && (
               <div className="mb-5 flex flex-col gap-2 rounded-xl border border-arena/45 bg-arena/10 p-3 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
                 <span>
@@ -312,18 +327,22 @@ export const AdminLayout: React.FC = () => {
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                isConfigured ? 'bg-salvia' : 'bg-arena'
+                !isConfigured ? 'bg-arena' : isOnline ? 'bg-salvia' : 'bg-arena'
               }`}
             />
             <span>
-              {isConfigured ? 'Supabase conectado' : 'Modo demo (sin Supabase)'}
+              {!isConfigured
+                ? 'Modo demo (sin Supabase)'
+                : isOnline
+                  ? 'Supabase conectado'
+                  : 'Sin conexión · datos locales'}
             </span>
             <span className="text-muted/50">&bull;</span>
             <span className="truncate">
               Ruta: <code className="text-muted">{location.pathname}</code>
             </span>
           </div>
-          <span>Scoreboard Juvenil · Etapa 7.5</span>
+          <span>Scoreboard Juvenil · Etapa 8</span>
         </footer>
       </div>
     </div>

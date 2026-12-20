@@ -63,8 +63,19 @@ CREATE TABLE IF NOT EXISTS public.score_movements (
   undone_at TIMESTAMPTZ,
   undone_by UUID REFERENCES public.profiles(id) ON DELETE RESTRICT,
   related_movement_id UUID REFERENCES public.score_movements(id) ON DELETE SET NULL,
+  client_operation_id UUID,
+  undo_client_operation_id UUID,
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
+
+-- Etapa 8: claves de idempotencia para reintentos offline sin duplicados.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_score_movements_client_operation
+  ON public.score_movements (client_operation_id, group_id)
+  WHERE client_operation_id IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_score_movements_undo_client_operation
+  ON public.score_movements (undo_client_operation_id)
+  WHERE undo_client_operation_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public.competition_result_publications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -347,7 +358,8 @@ CREATE OR REPLACE FUNCTION public.admin_record_score(
   p_group_id UUID,
   p_points INTEGER,
   p_operation_type TEXT DEFAULT 'custom',
-  p_reason TEXT DEFAULT NULL
+  p_reason TEXT DEFAULT NULL,
+  p_client_operation_id UUID DEFAULT NULL
 )
 RETURNS public.score_movements
 LANGUAGE plpgsql
@@ -406,23 +418,64 @@ BEGIN
 
   v_reason := NULLIF(btrim(COALESCE(p_reason, '')), '');
 
+  -- Reintento idempotente: si la operación ya se aplicó, devuelve la fila
+  -- existente siempre que los datos coincidan con la solicitud original.
+  IF p_client_operation_id IS NOT NULL THEN
+    SELECT * INTO v_movement
+    FROM public.score_movements
+    WHERE client_operation_id = p_client_operation_id
+      AND group_id = v_group.id
+    FOR UPDATE;
+
+    IF FOUND THEN
+      IF v_movement.points <> p_points
+        OR v_movement.operation_type <> p_operation_type
+        OR v_movement.created_by <> v_uid
+        OR COALESCE(v_movement.reason, '') <> COALESCE(v_reason, '') THEN
+        RAISE EXCEPTION 'El identificador de operación ya fue utilizado con datos distintos.'
+          USING ERRCODE = 'P0001';
+      END IF;
+      RETURN v_movement;
+    END IF;
+  END IF;
+
   INSERT INTO public.score_movements (
+    id,
     competition_id,
     group_id,
     points,
     operation_type,
     reason,
-    created_by
+    created_by,
+    client_operation_id
   )
   VALUES (
+    COALESCE(p_client_operation_id, gen_random_uuid()),
     v_group.competition_id,
     v_group.id,
     p_points,
     p_operation_type,
     v_reason,
-    v_uid
+    v_uid,
+    p_client_operation_id
   )
+  ON CONFLICT DO NOTHING
   RETURNING * INTO v_movement;
+
+  IF NOT FOUND THEN
+    IF p_client_operation_id IS NOT NULL THEN
+      SELECT * INTO v_movement
+      FROM public.score_movements
+      WHERE client_operation_id = p_client_operation_id
+        AND group_id = v_group.id;
+
+      IF FOUND THEN
+        RETURN v_movement;
+      END IF;
+    END IF;
+    RAISE EXCEPTION 'No se pudo registrar el movimiento por conflicto de identificador.'
+      USING ERRCODE = '23505';
+  END IF;
 
   RETURN v_movement;
 END;
@@ -431,7 +484,8 @@ $$;
 CREATE OR REPLACE FUNCTION public.admin_record_bulk_score(
   p_competition_id UUID,
   p_points INTEGER,
-  p_reason TEXT DEFAULT NULL
+  p_reason TEXT DEFAULT NULL,
+  p_client_operation_id UUID DEFAULT NULL
 )
 RETURNS SETOF public.score_movements
 LANGUAGE plpgsql
@@ -461,7 +515,8 @@ BEGIN
 
   SELECT * INTO v_competition
   FROM public.competitions
-  WHERE id = p_competition_id;
+  WHERE id = p_competition_id
+  FOR UPDATE;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'La competencia indicada no existe.'
@@ -473,6 +528,41 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  v_reason := NULLIF(btrim(COALESCE(p_reason, '')), '');
+
+  IF p_client_operation_id IS NOT NULL THEN
+    IF EXISTS (
+      SELECT 1
+      FROM public.score_movements
+      WHERE client_operation_id = p_client_operation_id
+        AND (
+          competition_id <> p_competition_id
+          OR operation_type <> 'bulk'
+          OR points <> p_points
+          OR created_by <> v_uid
+          OR COALESCE(reason, '') <> COALESCE(v_reason, '')
+        )
+    ) THEN
+      RAISE EXCEPTION 'El identificador de operación ya fue utilizado con datos distintos.'
+        USING ERRCODE = 'P0001';
+    END IF;
+
+    IF EXISTS (
+      SELECT 1
+      FROM public.score_movements
+      WHERE client_operation_id = p_client_operation_id
+        AND competition_id = p_competition_id
+    ) THEN
+      RETURN QUERY
+      SELECT *
+      FROM public.score_movements
+      WHERE client_operation_id = p_client_operation_id
+        AND competition_id = p_competition_id
+      ORDER BY created_at ASC, id ASC;
+      RETURN;
+    END IF;
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1
     FROM public.groups
@@ -482,8 +572,6 @@ BEGIN
     RAISE EXCEPTION 'No hay grupos activos para aplicar la puntuación global.'
       USING ERRCODE = '22023';
   END IF;
-
-  v_reason := NULLIF(btrim(COALESCE(p_reason, '')), '');
 
   FOR v_group IN
     SELECT *
@@ -499,7 +587,8 @@ BEGIN
       points,
       operation_type,
       reason,
-      created_by
+      created_by,
+      client_operation_id
     )
     VALUES (
       p_competition_id,
@@ -507,7 +596,8 @@ BEGIN
       p_points,
       'bulk',
       v_reason,
-      v_uid
+      v_uid,
+      p_client_operation_id
     )
     RETURNING * INTO v_movement;
 
@@ -518,7 +608,10 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.admin_undo_score_movement(p_movement_id UUID)
+CREATE OR REPLACE FUNCTION public.admin_undo_score_movement(
+  p_movement_id UUID,
+  p_client_operation_id UUID DEFAULT NULL
+)
 RETURNS public.score_movements
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -542,6 +635,22 @@ BEGIN
       USING ERRCODE = 'P0002';
   END IF;
 
+  -- Reintento idempotente de una reversión ya confirmada por esta operación.
+  IF p_client_operation_id IS NOT NULL
+    AND v_movement.undo_client_operation_id = p_client_operation_id THEN
+    RETURN v_movement;
+  END IF;
+
+  IF p_client_operation_id IS NOT NULL AND EXISTS (
+    SELECT 1
+    FROM public.score_movements
+    WHERE undo_client_operation_id = p_client_operation_id
+      AND id <> p_movement_id
+  ) THEN
+    RAISE EXCEPTION 'El identificador de operación ya fue utilizado para revertir otro movimiento.'
+      USING ERRCODE = 'P0001';
+  END IF;
+
   IF v_movement.undone THEN
     RAISE EXCEPTION 'El movimiento ya fue revertido con anterioridad.'
       USING ERRCODE = 'P0001';
@@ -550,7 +659,8 @@ BEGIN
   UPDATE public.score_movements
   SET undone = true,
       undone_at = timezone('utc'::text, now()),
-      undone_by = v_uid
+      undone_by = v_uid,
+      undo_client_operation_id = p_client_operation_id
   WHERE id = p_movement_id
     AND undone = false
   RETURNING * INTO v_movement;
@@ -938,17 +1048,17 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.require_active_operator(public.user_role[]) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.admin_record_score(UUID, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.admin_record_bulk_score(UUID, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.admin_undo_score_movement(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_record_score(UUID, INTEGER, TEXT, TEXT, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_record_bulk_score(UUID, INTEGER, TEXT, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.admin_undo_score_movement(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_create_group(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_update_group(UUID, TEXT, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_delete_group(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_publish_competition_results(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
 
-GRANT EXECUTE ON FUNCTION public.admin_record_score(UUID, INTEGER, TEXT, TEXT) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_record_bulk_score(UUID, INTEGER, TEXT) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_undo_score_movement(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_record_score(UUID, INTEGER, TEXT, TEXT, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_record_bulk_score(UUID, INTEGER, TEXT, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_undo_score_movement(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_create_group(UUID, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_update_group(UUID, TEXT, TEXT, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_delete_group(UUID) TO authenticated;

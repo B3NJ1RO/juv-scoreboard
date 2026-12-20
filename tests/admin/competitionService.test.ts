@@ -58,6 +58,79 @@ describe('CompetitionDataService - RPC administrativas', () => {
     expect(result).toEqual({ data: movements, error: null });
   });
 
+  it('incluye la clave de idempotencia del cliente al registrar individual, global y reversión', async () => {
+    rpcMock.mockResolvedValueOnce({ data: { id: 'mov-1' }, error: null });
+    await competitionDataService.recordScoreMovement({
+      groupId: 'group-1',
+      points: 25,
+      operationType: 'quick',
+      reason: 'Offline',
+      clientOperationId: 'op-1',
+    });
+    expect(rpcMock).toHaveBeenLastCalledWith('admin_record_score', {
+      p_group_id: 'group-1',
+      p_points: 25,
+      p_operation_type: 'quick',
+      p_reason: 'Offline',
+      p_client_operation_id: 'op-1',
+    });
+
+    rpcMock.mockResolvedValueOnce({ data: [{ id: 'mov-2' }], error: null });
+    await competitionDataService.recordBulkScore({
+      competitionId: 'comp-1',
+      points: 10,
+      clientOperationId: 'op-2',
+    });
+    expect(rpcMock).toHaveBeenLastCalledWith('admin_record_bulk_score', {
+      p_competition_id: 'comp-1',
+      p_points: 10,
+      p_reason: null,
+      p_client_operation_id: 'op-2',
+    });
+
+    rpcMock.mockResolvedValueOnce({ data: { id: 'mov-1', undone: true }, error: null });
+    await competitionDataService.undoScoreMovement({
+      movementId: 'mov-1',
+      clientOperationId: 'op-3',
+    });
+    expect(rpcMock).toHaveBeenLastCalledWith('admin_undo_score_movement', {
+      p_movement_id: 'mov-1',
+      p_client_operation_id: 'op-3',
+    });
+  });
+
+  it('omite el argumento opcional cuando no hay clave de idempotencia (llamadas legacy)', async () => {
+    rpcMock.mockResolvedValueOnce({ data: { id: 'mov-1' }, error: null });
+    await competitionDataService.recordScoreMovement({
+      groupId: 'group-1',
+      points: 5,
+      operationType: 'custom',
+    });
+    expect(rpcMock).toHaveBeenLastCalledWith('admin_record_score', {
+      p_group_id: 'group-1',
+      p_points: 5,
+      p_operation_type: 'custom',
+      p_reason: null,
+    });
+
+    rpcMock.mockResolvedValueOnce({ data: [], error: null });
+    await competitionDataService.recordBulkScore({
+      competitionId: 'comp-1',
+      points: 5,
+    });
+    expect(rpcMock).toHaveBeenLastCalledWith('admin_record_bulk_score', {
+      p_competition_id: 'comp-1',
+      p_points: 5,
+      p_reason: null,
+    });
+
+    rpcMock.mockResolvedValueOnce({ data: { id: 'mov-1' }, error: null });
+    await competitionDataService.undoScoreMovement({ movementId: 'mov-1' });
+    expect(rpcMock).toHaveBeenLastCalledWith('admin_undo_score_movement', {
+      p_movement_id: 'mov-1',
+    });
+  });
+
   it('propaga los errores de servidor como Error', async () => {
     rpcMock.mockResolvedValue({
       data: null,

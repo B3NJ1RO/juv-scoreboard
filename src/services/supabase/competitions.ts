@@ -13,8 +13,14 @@ import type {
   ScoreMovementRow,
 } from '@/types/database';
 
-function toError(error: { message: string }): Error {
-  return new Error(error.message);
+export interface ServiceError extends Error {
+  code?: string;
+}
+
+function toError(error: { message: string; code?: string }): ServiceError {
+  const normalized = new Error(error.message) as ServiceError;
+  if (error.code) normalized.code = error.code;
+  return normalized;
 }
 
 export class CompetitionDataService {
@@ -28,6 +34,22 @@ export class CompetitionDataService {
       .eq('status', 'active')
       .order('created_at', { ascending: false })
       .limit(1)
+      .maybeSingle();
+
+    if (error) throw toError(error);
+    return (data as CompetitionRow | null) ?? null;
+  }
+
+  async getCompetitionById(
+    competitionId: string
+  ): Promise<CompetitionRow | null> {
+    if (!isSupabaseConfigured()) return null;
+    const client = getSupabaseClient();
+
+    const { data, error } = await client
+      .from('competitions')
+      .select('*')
+      .eq('id', competitionId)
       .maybeSingle();
 
     if (error) throw toError(error);
@@ -102,18 +124,30 @@ export class CompetitionDataService {
     points: number;
     operationType: 'quick' | 'custom';
     reason?: string;
-  }): Promise<{ data: ScoreMovementRow | null; error: Error | null }> {
+    clientOperationId?: string;
+  }): Promise<{ data: ScoreMovementRow | null; error: ServiceError | null }> {
     if (!isSupabaseConfigured()) {
       return { data: null, error: new Error('Supabase no está configurado') };
     }
 
     const client = getSupabaseClient();
-    const { data, error } = await client.rpc('admin_record_score', {
+    const args: {
+      p_group_id: string;
+      p_points: number;
+      p_operation_type: 'quick' | 'custom';
+      p_reason: string | null;
+      p_client_operation_id?: string;
+    } = {
       p_group_id: payload.groupId,
       p_points: payload.points,
       p_operation_type: payload.operationType,
       p_reason: payload.reason?.trim() || null,
-    });
+    };
+    if (payload.clientOperationId) {
+      args.p_client_operation_id = payload.clientOperationId;
+    }
+
+    const { data, error } = await client.rpc('admin_record_score', args);
 
     if (error) {
       return { data: null, error: toError(error) };
@@ -126,17 +160,28 @@ export class CompetitionDataService {
     competitionId: string;
     points: number;
     reason?: string;
-  }): Promise<{ data: ScoreMovementRow[]; error: Error | null }> {
+    clientOperationId?: string;
+  }): Promise<{ data: ScoreMovementRow[]; error: ServiceError | null }> {
     if (!isSupabaseConfigured()) {
       return { data: [], error: new Error('Supabase no está configurado') };
     }
 
     const client = getSupabaseClient();
-    const { data, error } = await client.rpc('admin_record_bulk_score', {
+    const args: {
+      p_competition_id: string;
+      p_points: number;
+      p_reason: string | null;
+      p_client_operation_id?: string;
+    } = {
       p_competition_id: payload.competitionId,
       p_points: payload.points,
       p_reason: payload.reason?.trim() || null,
-    });
+    };
+    if (payload.clientOperationId) {
+      args.p_client_operation_id = payload.clientOperationId;
+    }
+
+    const { data, error } = await client.rpc('admin_record_bulk_score', args);
 
     if (error) {
       return { data: [], error: toError(error) };
@@ -147,15 +192,21 @@ export class CompetitionDataService {
 
   async undoScoreMovement(payload: {
     movementId: string;
-  }): Promise<{ data: ScoreMovementRow | null; error: Error | null }> {
+    clientOperationId?: string;
+  }): Promise<{ data: ScoreMovementRow | null; error: ServiceError | null }> {
     if (!isSupabaseConfigured()) {
       return { data: null, error: new Error('Supabase no está configurado') };
     }
 
     const client = getSupabaseClient();
-    const { data, error } = await client.rpc('admin_undo_score_movement', {
+    const args: { p_movement_id: string; p_client_operation_id?: string } = {
       p_movement_id: payload.movementId,
-    });
+    };
+    if (payload.clientOperationId) {
+      args.p_client_operation_id = payload.clientOperationId;
+    }
+
+    const { data, error } = await client.rpc('admin_undo_score_movement', args);
 
     if (error) {
       return { data: null, error: toError(error) };

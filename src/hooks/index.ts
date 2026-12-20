@@ -1,4 +1,5 @@
 export * from './useAuth';
+export * from './useOfflineSync';
 export * from './useAdminScoreboard';
 export * from './useDisplayScoreboard';
 export * from './useAdminCeremony';

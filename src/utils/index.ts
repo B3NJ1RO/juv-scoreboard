@@ -5,3 +5,4 @@ export * from './demoCeremonyStorage';
 export * from './demoStateStorage';
 export * from './publicAccess';
 export * from './clipboard';
+export * from './authCache';

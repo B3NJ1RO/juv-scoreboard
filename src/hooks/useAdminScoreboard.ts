@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CompetitionRow,
   CompetitionScoreResetRow,
@@ -21,6 +21,16 @@ import {
   normalizeMovementReason,
 } from '@/domain/scoring';
 import {
+  classifySyncFailure,
+  createClientOperationId,
+  fetchActiveSnapshotFromServer,
+  mergeServerMovementsIntoSnapshot,
+  offlineRepository,
+  projectScoreboard,
+  type OfflineSnapshot,
+} from '@/services/offline';
+import { useOfflineSync } from '@/hooks/useOfflineSync';
+import {
   readDemoScoreboardStore,
   subscribeDemoScoreboardStorage,
   writeDemoScoreboardStore,
@@ -29,10 +39,15 @@ import {
 } from '@/utils';
 
 const DEMO_OPERATOR_ID = 'demo-operator';
+const EMPTY_ID_SET: ReadonlySet<string> = new Set<string>();
 
 export interface AdminActionResult {
   success: boolean;
   error?: string;
+  /** La operación quedó en cola local y aún no fue confirmada por el servidor. */
+  queued?: boolean;
+  /** Se descartó una operación local pendiente antes de sincronizarla. */
+  cancelledOffline?: boolean;
 }
 
 export interface ResetScoresResult extends AdminActionResult {
@@ -76,6 +91,8 @@ export interface AdminScoreboardState {
   clearScoreMovements: () => Promise<AdminActionResult>;
   pendingGroupIds: ReadonlySet<string>;
   pendingMovementIds: ReadonlySet<string>;
+  /** Movimientos visibles localmente que esperan sincronización (no confirmados). */
+  pendingSyncMovementIds: ReadonlySet<string>;
   isBulkPending: boolean;
   isGroupMutationPending: boolean;
   isOrderPending: boolean;
@@ -94,16 +111,6 @@ function sortGroups(groups: GroupRow[]): GroupRow[] {
   return [...groups].sort(compareGroups);
 }
 
-function mergeMovement(
-  movements: ScoreMovementRow[],
-  movement: ScoreMovementRow
-): ScoreMovementRow[] {
-  const withoutCurrent = movements.filter((item) => item.id !== movement.id);
-  return [movement, ...withoutCurrent].sort((a, b) =>
-    b.created_at.localeCompare(a.created_at)
-  );
-}
-
 function makeDemoId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`;
@@ -118,6 +125,14 @@ function errorMessage(error: unknown, fallback: string): string {
 export function useAdminScoreboard(): AdminScoreboardState {
   const { user, role, permissions } = useAuth();
   const isConfigured = isSupabaseConfigured();
+  const {
+    isOnline,
+    syncState,
+    queueRecordScore,
+    queueRecordBulkScore,
+    queueUndoMovement,
+    cancelPendingMovement,
+  } = useOfflineSync();
   const demoInitial = !isConfigured
     ? readDemoScoreboardStore()
     : null;
@@ -138,6 +153,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
   const [profiles, setProfiles] = useState<ProfileRow[]>(() =>
     demoInitial ? demoInitial.profiles : []
   );
+  const [canonicalSnapshot, setCanonicalSnapshot] =
+    useState<OfflineSnapshot | null>(null);
   const [status, setStatus] = useState<RealtimeSubscriptionStatus>('DISCONNECTED');
   const [isLoading, setIsLoading] = useState<boolean>(isConfigured);
   const [error, setError] = useState<string | null>(null);
@@ -156,15 +173,76 @@ export function useAdminScoreboard(): AdminScoreboardState {
   const mountedRef = useRef(true);
   const loadRequestRef = useRef(0);
   const trackerRef = useRef(new PendingActionTracker());
-  const groupsRef = useRef(groups);
-  const movementsRef = useRef(movements);
-  const competitionRef = useRef(competition);
+  const snapshotRef = useRef<OfflineSnapshot | null>(null);
+  const isOnlineRef = useRef(isOnline);
+  const previousOnlineRef = useRef(isOnline);
+  const lastSyncRevisionRef = useRef(syncState.revision);
   const permissionsRef = useRef<RolePermissions>(permissions);
 
-  groupsRef.current = groups;
-  movementsRef.current = movements;
-  competitionRef.current = competition;
+  const projection = useMemo(
+    () =>
+      isConfigured
+        ? projectScoreboard(canonicalSnapshot, syncState.operations)
+        : null,
+    [isConfigured, canonicalSnapshot, syncState.operations]
+  );
+
+  const effectiveCompetition = isConfigured
+    ? projection?.competition ?? null
+    : competition;
+  const effectiveGroups = isConfigured
+    ? sortGroups(projection?.groups ?? [])
+    : groups;
+  const effectiveMovements = isConfigured
+    ? projection?.movements ?? []
+    : movements;
+  const effectiveProfiles = isConfigured
+    ? canonicalSnapshot?.profiles ?? []
+    : profiles;
+  const pendingSyncMovementIds = isConfigured
+    ? projection?.pendingMovementIds ?? EMPTY_ID_SET
+    : EMPTY_ID_SET;
+
+  const groupsRef = useRef<GroupRow[]>(effectiveGroups);
+  const movementsRef = useRef<ScoreMovementRow[]>(effectiveMovements);
+  const competitionRef = useRef<CompetitionRow | null>(effectiveCompetition);
+  const pendingSyncMovementIdsRef =
+    useRef<ReadonlySet<string>>(pendingSyncMovementIds);
+
+  groupsRef.current = effectiveGroups;
+  movementsRef.current = effectiveMovements;
+  competitionRef.current = effectiveCompetition;
   permissionsRef.current = permissions;
+  pendingSyncMovementIdsRef.current = pendingSyncMovementIds;
+
+  const persistSnapshot = useCallback(async (next: OfflineSnapshot) => {
+    try {
+      await offlineRepository.saveSnapshot(next);
+    } catch {
+      // Sin cuota o navegación privada: la caché en memoria sigue funcionando.
+    }
+  }, []);
+
+  const commitSnapshot = useCallback(
+    (next: OfflineSnapshot | null) => {
+      snapshotRef.current = next;
+      setCanonicalSnapshot(next);
+      if (next) void persistSnapshot(next);
+    },
+    [persistSnapshot]
+  );
+
+  const mutateSnapshot = useCallback(
+    (mutator: (current: OfflineSnapshot) => OfflineSnapshot) => {
+      const current = snapshotRef.current;
+      if (!current) return;
+      const next = mutator(current);
+      snapshotRef.current = next;
+      setCanonicalSnapshot(next);
+      void persistSnapshot(next);
+    },
+    [persistSnapshot]
+  );
 
   const setGroupPending = useCallback((groupId: string, pending: boolean) => {
     setPendingGroupIds((previous) => {
@@ -184,11 +262,21 @@ export function useAdminScoreboard(): AdminScoreboardState {
     });
   }, []);
 
-  const reloadGroups = useCallback(async (competitionId: string) => {
-    const loadedGroups = await competitionDataService.getGroups(competitionId);
-    if (!mountedRef.current) return;
-    setGroups(sortGroups(loadedGroups));
-  }, []);
+  const reloadGroups = useCallback(
+    async (competitionId: string) => {
+      const loadedGroups = await competitionDataService.getGroups(competitionId);
+      if (!mountedRef.current) return;
+      const current = snapshotRef.current;
+      if (!current || current.competitionId !== competitionId) return;
+      const next: OfflineSnapshot = {
+        ...current,
+        groups: loadedGroups,
+        fetchedAt: new Date().toISOString(),
+      };
+      commitSnapshot(next);
+    },
+    [commitSnapshot]
+  );
 
   const reloadGroupsAndMovements = useCallback(
     async (competitionId: string) => {
@@ -197,10 +285,17 @@ export function useAdminScoreboard(): AdminScoreboardState {
         competitionDataService.getAllScoreMovements(competitionId),
       ]);
       if (!mountedRef.current) return;
-      setGroups(sortGroups(loadedGroups));
-      setMovements(loadedMovements);
+      const current = snapshotRef.current;
+      if (!current || current.competitionId !== competitionId) return;
+      const next: OfflineSnapshot = {
+        ...current,
+        groups: loadedGroups,
+        movements: loadedMovements,
+        fetchedAt: new Date().toISOString(),
+      };
+      commitSnapshot(next);
     },
-    []
+    [commitSnapshot]
   );
 
   const loadData = useCallback(async () => {
@@ -214,30 +309,60 @@ export function useAdminScoreboard(): AdminScoreboardState {
     setIsLoading(true);
     setError(null);
 
+    const offlineNow =
+      !isOnlineRef.current ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false);
+
     try {
-      const activeCompetition = await competitionDataService.getActiveCompetition();
-      if (!mountedRef.current || requestId !== loadRequestRef.current) return;
-
-      setCompetition(activeCompetition);
-
-      if (!activeCompetition) {
-        setGroups([]);
-        setMovements([]);
-        setProfiles([]);
-        setError('No hay una competencia activa. Activa o crea una competencia para continuar.');
+      if (offlineNow) {
+        const cached = await offlineRepository.getLatestSnapshot();
+        if (!mountedRef.current || requestId !== loadRequestRef.current) return;
+        if (cached) {
+          snapshotRef.current = cached;
+          setCanonicalSnapshot(cached);
+          setError(null);
+        } else {
+          snapshotRef.current = null;
+          setCanonicalSnapshot(null);
+          setError(
+            'Sin conexión y sin datos sincronizados en este dispositivo. Conéctate una vez para habilitar el modo offline.'
+          );
+        }
         return;
       }
 
-      const [loadedGroups, loadedMovements, loadedProfiles] = await Promise.all([
-        competitionDataService.getGroups(activeCompetition.id),
-        competitionDataService.getAllScoreMovements(activeCompetition.id),
-        competitionDataService.getProfiles(),
-      ]);
+      let snapshot: OfflineSnapshot | null = null;
+      try {
+        snapshot = await fetchActiveSnapshotFromServer();
+      } catch (err) {
+        if (!mountedRef.current || requestId !== loadRequestRef.current) return;
+        const cached = await offlineRepository.getLatestSnapshot();
+        if (!mountedRef.current || requestId !== loadRequestRef.current) return;
+        if (cached) {
+          snapshotRef.current = cached;
+          setCanonicalSnapshot(cached);
+          setError(
+            'No se pudo conectar con el servidor. Se muestran los últimos datos sincronizados.'
+          );
+          return;
+        }
+        throw err;
+      }
 
       if (!mountedRef.current || requestId !== loadRequestRef.current) return;
-      setGroups(sortGroups(loadedGroups));
-      setMovements(loadedMovements);
-      setProfiles(loadedProfiles);
+
+      if (!snapshot) {
+        snapshotRef.current = null;
+        setCanonicalSnapshot(null);
+        setError(
+          'No hay una competencia activa. Activa o crea una competencia para continuar.'
+        );
+        return;
+      }
+
+      snapshotRef.current = snapshot;
+      setCanonicalSnapshot(snapshot);
+      void persistSnapshot(snapshot);
     } catch (err) {
       if (!mountedRef.current || requestId !== loadRequestRef.current) return;
       setError(
@@ -248,7 +373,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsLoading(false);
       }
     }
-  }, [isConfigured]);
+  }, [isConfigured, persistSnapshot]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -296,53 +421,107 @@ export function useAdminScoreboard(): AdminScoreboardState {
     };
   }, [isConfigured, loadData, role, user?.email, user?.fullName]);
 
+  // Detecta transiciones online/offline: al recuperar conexión refresca el
+  // snapshot canónico; al perderla recurre a la caché IndexedDB.
   useEffect(() => {
-    if (!isConfigured || !competition?.id) {
+    isOnlineRef.current = isOnline;
+    if (previousOnlineRef.current === isOnline) return;
+    previousOnlineRef.current = isOnline;
+    if (!isConfigured) return;
+    void loadData();
+  }, [isOnline, isConfigured, loadData]);
+
+  // El motor de sincronización actualiza el snapshot canónico en IndexedDB
+  // tras confirmar/fracasar operaciones; se refleja aquí sin marcar nada
+  // como sincronizado antes de tiempo.
+  useEffect(() => {
+    if (!isConfigured) return;
+    if (lastSyncRevisionRef.current === syncState.revision) return;
+    lastSyncRevisionRef.current = syncState.revision;
+    let cancelled = false;
+    void offlineRepository
+      .getLatestSnapshot()
+      .then((latest) => {
+        if (cancelled || !latest) return;
+        const current = snapshotRef.current;
+        if (current && latest.fetchedAt < current.fetchedAt) return;
+        snapshotRef.current = latest;
+        setCanonicalSnapshot(latest);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isConfigured, syncState.revision]);
+
+  useEffect(() => {
+    if (!isConfigured || !effectiveCompetition?.id) {
       setStatus('DISCONNECTED');
       return;
     }
 
-    const competitionId = competition.id;
+    const competitionId = effectiveCompetition.id;
     const { unsubscribe } = realtimeService.subscribeToCompetition(competitionId, {
       onGroupChange: (payload) => {
-        if (payload.eventType === 'INSERT') {
-          const newGroup = payload.new as GroupRow;
-          setGroups((previous) =>
-            sortGroups([
-              ...previous.filter((group) => group.id !== newGroup.id),
+        mutateSnapshot((current) => {
+          let nextGroups = current.groups;
+          if (payload.eventType === 'INSERT') {
+            const newGroup = payload.new as GroupRow;
+            nextGroups = [
+              ...current.groups.filter((group) => group.id !== newGroup.id),
               newGroup,
-            ])
-          );
-        } else if (payload.eventType === 'UPDATE') {
-          const updated = payload.new as GroupRow;
-          setGroups((previous) =>
-            sortGroups(
-              previous.map((group) =>
-                group.id === updated.id ? updated : group
-              )
-            )
-          );
-        } else if (payload.eventType === 'DELETE') {
-          const removed = payload.old as Partial<GroupRow>;
-          if (removed.id) {
-            setGroups((previous) =>
-              previous.filter((group) => group.id !== removed.id)
+            ];
+          } else if (payload.eventType === 'UPDATE') {
+            const updated = payload.new as GroupRow;
+            nextGroups = current.groups.map((group) =>
+              group.id === updated.id ? updated : group
             );
+          } else if (payload.eventType === 'DELETE') {
+            const removed = payload.old as Partial<GroupRow>;
+            if (removed.id) {
+              nextGroups = current.groups.filter(
+                (group) => group.id !== removed.id
+              );
+            }
           }
-        }
+          return {
+            ...current,
+            groups: nextGroups,
+            fetchedAt: new Date().toISOString(),
+          };
+        });
       },
       onMovementChange: (payload) => {
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
-          setMovements((previous) =>
-            mergeMovement(previous, payload.new as ScoreMovementRow)
+          mutateSnapshot((current) =>
+            mergeServerMovementsIntoSnapshot(
+              current,
+              [payload.new as ScoreMovementRow],
+              new Date().toISOString()
+            )
           );
         }
       },
       onCompetitionChange: (payload) => {
         if (payload.eventType === 'UPDATE' || payload.eventType === 'INSERT') {
-          setCompetition(payload.new as CompetitionRow);
+          const updated = payload.new as CompetitionRow;
+          const current = snapshotRef.current;
+          if (
+            current &&
+            (current.competition.score_epoch ?? 0) !==
+              (updated.score_epoch ?? 0)
+          ) {
+            void loadData();
+            return;
+          }
+          mutateSnapshot((snapshot) => ({
+            ...snapshot,
+            competition: updated,
+            fetchedAt: new Date().toISOString(),
+          }));
         } else if (payload.eventType === 'DELETE') {
-          setCompetition(null);
+          commitSnapshot(null);
+          void loadData();
         }
       },
       onStatusChange: (newStatus) => {
@@ -353,7 +532,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
     return () => {
       void unsubscribe();
     };
-  }, [isConfigured, competition?.id]);
+  }, [isConfigured, effectiveCompetition?.id, loadData, mutateSnapshot, commitSnapshot]);
 
   const refresh = useCallback(async () => {
     if (!isConfigured) {
@@ -390,10 +569,35 @@ export function useAdminScoreboard(): AdminScoreboardState {
   const reloadAllAfterMutation = useCallback(async () => {
     try {
       const activeCompetition = await competitionDataService.getActiveCompetition();
-      if (mountedRef.current) setCompetition(activeCompetition);
-      if (activeCompetition) {
-        await reloadGroupsAndMovements(activeCompetition.id);
+      if (!mountedRef.current) return;
+      setCompetition(activeCompetition);
+      if (!activeCompetition) {
+        commitSnapshot(null);
+        return;
       }
+      const [loadedGroups, loadedMovements] = await Promise.all([
+        competitionDataService.getGroups(activeCompetition.id),
+        competitionDataService.getAllScoreMovements(activeCompetition.id),
+      ]);
+      if (!mountedRef.current) return;
+      const current = snapshotRef.current;
+      let profiles = current?.profiles ?? [];
+      if (profiles.length === 0) {
+        try {
+          profiles = await competitionDataService.getProfiles();
+        } catch {
+          profiles = [];
+        }
+      }
+      const next: OfflineSnapshot = {
+        competitionId: activeCompetition.id,
+        competition: activeCompetition,
+        groups: loadedGroups,
+        movements: loadedMovements,
+        profiles,
+        fetchedAt: new Date().toISOString(),
+      };
+      commitSnapshot(next);
     } catch (err) {
       setError(
         errorMessage(
@@ -402,10 +606,24 @@ export function useAdminScoreboard(): AdminScoreboardState {
         )
       );
     }
-  }, [reloadGroupsAndMovements]);
+  }, [commitSnapshot]);
 
   const persistDemo = useCallback((store: DemoScoreboardStore) => {
     writeDemoScoreboardStore(store);
+  }, []);
+
+  const isOfflineNow = useCallback((): boolean => {
+    return (
+      !isOnlineRef.current ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    );
+  }, []);
+
+  const offlineMutationError = useCallback((action: string): AdminActionResult => {
+    return {
+      success: false,
+      error: `${action} requiere conexión con Supabase. Vuelve a intentarlo cuando recuperes Internet.`,
+    };
   }, []);
 
   const recordScore = useCallback<AdminScoreboardState['recordScore']>(
@@ -435,6 +653,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
 
       setGroupPending(groupId, true);
       try {
+        const normalizedPoints = pointsValidation.value;
+
         if (!isConfigured) {
           const store = readDemoScoreboardStore();
           const currentGroup = store.groups.find((group) => group.id === groupId);
@@ -450,7 +670,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
             id: makeDemoId('mov'),
             competition_id: DEMO_COMPETITION_ID,
             group_id: groupId,
-            points: pointsValidation.value,
+            points: normalizedPoints,
             operation_type: operationType,
             reason: normalizeMovementReason(reason) ?? null,
             created_by: DEMO_OPERATOR_ID,
@@ -465,7 +685,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
             ...store,
             groups: store.groups.map((group) =>
               group.id === groupId
-                ? { ...group, score: group.score + pointsValidation.value!, updated_at: now }
+                ? { ...group, score: group.score + normalizedPoints, updated_at: now }
                 : group
             ),
             movements: [newMovement, ...store.movements],
@@ -473,18 +693,79 @@ export function useAdminScoreboard(): AdminScoreboardState {
           return { success: true };
         }
 
-        const { error: rpcError } = await competitionDataService.recordScoreMovement({
-          groupId,
-          points: pointsValidation.value,
-          operationType,
-          reason,
-        });
+        const activeCompetition = competitionRef.current;
+        if (!activeCompetition) {
+          return { success: false, error: 'No hay una competencia activa.' };
+        }
+        const currentGroup = groupsRef.current.find(
+          (group) => group.id === groupId
+        );
+        if (!currentGroup) {
+          return { success: false, error: 'El grupo indicado no existe.' };
+        }
+        if (!currentGroup.is_active) {
+          return { success: false, error: 'El grupo está inactivo.' };
+        }
 
-        if (rpcError) return { success: false, error: rpcError.message };
+        const operationId = createClientOperationId();
+        const baseEpoch = activeCompetition.score_epoch;
 
-        const competitionId = competitionRef.current?.id;
-        if (competitionId) await reloadAfterMutation(competitionId);
-        return { success: true };
+        const enqueueOffline = async (): Promise<AdminActionResult> => {
+          await queueRecordScore({
+            operationId,
+            competitionId: activeCompetition.id,
+            baseEpoch,
+            groupId,
+            points: normalizedPoints,
+            operationType,
+            reason: normalizeMovementReason(reason) ?? null,
+          });
+          return { success: true, queued: true };
+        };
+
+        if (isOfflineNow()) {
+          return await enqueueOffline();
+        }
+
+        try {
+          const { error: rpcError } =
+            await competitionDataService.recordScoreMovement({
+              groupId,
+              points: normalizedPoints,
+              operationType,
+              reason,
+              clientOperationId: operationId,
+            });
+
+          if (rpcError) {
+            if (classifySyncFailure(rpcError).retryable) {
+              return await enqueueOffline();
+            }
+            return { success: false, error: rpcError.message };
+          }
+
+          const competitionId = competitionRef.current?.id ?? activeCompetition.id;
+          await reloadAfterMutation(competitionId);
+          return { success: true };
+        } catch (err) {
+          if (classifySyncFailure(err).retryable) {
+            try {
+              return await enqueueOffline();
+            } catch (queueErr) {
+              return {
+                success: false,
+                error: errorMessage(
+                  queueErr,
+                  'No se pudo guardar la operación pendiente.'
+                ),
+              };
+            }
+          }
+          return {
+            success: false,
+            error: errorMessage(err, 'No se pudo registrar el movimiento.'),
+          };
+        }
       } catch (err) {
         return {
           success: false,
@@ -495,7 +776,14 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setGroupPending(groupId, false);
       }
     },
-    [isConfigured, persistDemo, reloadAfterMutation, setGroupPending]
+    [
+      isConfigured,
+      isOfflineNow,
+      persistDemo,
+      queueRecordScore,
+      reloadAfterMutation,
+      setGroupPending,
+    ]
   );
 
   const recordBulkScore = useCallback<AdminScoreboardState['recordBulkScore']>(
@@ -527,6 +815,8 @@ export function useAdminScoreboard(): AdminScoreboardState {
 
       setIsBulkPending(true);
       try {
+        const normalizedPoints = pointsValidation.value;
+
         if (!isConfigured) {
           const store = readDemoScoreboardStore();
           const activeGroups = store.groups.filter((group) => group.is_active);
@@ -540,7 +830,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
             id: makeDemoId('mov'),
             competition_id: DEMO_COMPETITION_ID,
             group_id: group.id,
-            points: pointsValidation.value!,
+            points: normalizedPoints,
             operation_type: 'bulk',
             reason: normalizedReason,
             created_by: DEMO_OPERATOR_ID,
@@ -556,7 +846,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
             ...store,
             groups: store.groups.map((group) =>
               group.is_active
-                ? { ...group, score: group.score + pointsValidation.value!, updated_at: now }
+                ? { ...group, score: group.score + normalizedPoints, updated_at: now }
                 : group
             ),
             movements: [...newMovements, ...store.movements],
@@ -564,15 +854,69 @@ export function useAdminScoreboard(): AdminScoreboardState {
           return { success: true };
         }
 
-        const { error: rpcError } = await competitionDataService.recordBulkScore({
-          competitionId: activeCompetition.id,
-          points: pointsValidation.value,
-          reason,
-        });
+        const activeGroups = groupsRef.current.filter(
+          (group) => group.is_active
+        );
+        if (activeGroups.length === 0) {
+          return { success: false, error: 'No hay grupos activos.' };
+        }
+        const targetGroupIds = activeGroups.map((group) => group.id);
+        const operationId = createClientOperationId();
+        const normalizedReason = normalizeMovementReason(reason) ?? null;
+        const baseEpoch = activeCompetition.score_epoch;
 
-        if (rpcError) return { success: false, error: rpcError.message };
-        await reloadAfterMutation(activeCompetition.id);
-        return { success: true };
+        const enqueueOffline = async (): Promise<AdminActionResult> => {
+          await queueRecordBulkScore({
+            operationId,
+            competitionId: activeCompetition.id,
+            baseEpoch,
+            points: normalizedPoints,
+            reason: normalizedReason,
+            targetGroupIds,
+          });
+          return { success: true, queued: true };
+        };
+
+        if (isOfflineNow()) {
+          return await enqueueOffline();
+        }
+
+        try {
+          const { error: rpcError } = await competitionDataService.recordBulkScore({
+            competitionId: activeCompetition.id,
+            points: normalizedPoints,
+            reason,
+            clientOperationId: operationId,
+          });
+
+          if (rpcError) {
+            if (classifySyncFailure(rpcError).retryable) {
+              return await enqueueOffline();
+            }
+            return { success: false, error: rpcError.message };
+          }
+
+          await reloadAfterMutation(activeCompetition.id);
+          return { success: true };
+        } catch (err) {
+          if (classifySyncFailure(err).retryable) {
+            try {
+              return await enqueueOffline();
+            } catch (queueErr) {
+              return {
+                success: false,
+                error: errorMessage(
+                  queueErr,
+                  'No se pudo guardar la operación pendiente.'
+                ),
+              };
+            }
+          }
+          return {
+            success: false,
+            error: errorMessage(err, 'No se pudo aplicar la puntuación global.'),
+          };
+        }
       } catch (err) {
         return {
           success: false,
@@ -583,7 +927,13 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsBulkPending(false);
       }
     },
-    [isConfigured, persistDemo, reloadAfterMutation]
+    [
+      isConfigured,
+      isOfflineNow,
+      persistDemo,
+      queueRecordBulkScore,
+      reloadAfterMutation,
+    ]
   );
 
   const undoMovement = useCallback<AdminScoreboardState['undoMovement']>(
@@ -646,14 +996,90 @@ export function useAdminScoreboard(): AdminScoreboardState {
           return { success: true };
         }
 
-        const { error: rpcError } =
-          await competitionDataService.undoScoreMovement({ movementId });
+        if (pendingSyncMovementIdsRef.current.has(movementId)) {
+          const cancelled = await cancelPendingMovement(movementId);
+          if (cancelled) {
+            return { success: true, cancelledOffline: true };
+          }
+        }
 
-        if (rpcError) return { success: false, error: rpcError.message };
+        const activeCompetition = competitionRef.current;
+        if (!activeCompetition) {
+          return { success: false, error: 'No hay una competencia activa.' };
+        }
+        const target = movementsRef.current.find(
+          (movement) => movement.id === movementId
+        );
+        if (!target) {
+          return { success: false, error: 'El movimiento no existe.' };
+        }
+        if (target.undone) {
+          return {
+            success: false,
+            error: 'El movimiento ya fue revertido con anterioridad.',
+          };
+        }
+        if ((target.score_epoch ?? 0) !== activeCompetition.score_epoch) {
+          return {
+            success: false,
+            error:
+              'El movimiento pertenece a una ronda reiniciada y ya no puede deshacerse.',
+          };
+        }
 
-        const competitionId = competitionRef.current?.id;
-        if (competitionId) await reloadAfterMutation(competitionId);
-        return { success: true };
+        const operationId = createClientOperationId();
+        const baseEpoch = activeCompetition.score_epoch;
+
+        const enqueueOffline = async (): Promise<AdminActionResult> => {
+          await queueUndoMovement({
+            operationId,
+            competitionId: activeCompetition.id,
+            baseEpoch,
+            movementId,
+          });
+          return { success: true, queued: true };
+        };
+
+        if (isOfflineNow()) {
+          return await enqueueOffline();
+        }
+
+        try {
+          const { error: rpcError } =
+            await competitionDataService.undoScoreMovement({
+              movementId,
+              clientOperationId: operationId,
+            });
+
+          if (rpcError) {
+            if (classifySyncFailure(rpcError).retryable) {
+              return await enqueueOffline();
+            }
+            return { success: false, error: rpcError.message };
+          }
+
+          const competitionId = competitionRef.current?.id ?? activeCompetition.id;
+          await reloadAfterMutation(competitionId);
+          return { success: true };
+        } catch (err) {
+          if (classifySyncFailure(err).retryable) {
+            try {
+              return await enqueueOffline();
+            } catch (queueErr) {
+              return {
+                success: false,
+                error: errorMessage(
+                  queueErr,
+                  'No se pudo guardar la operación pendiente.'
+                ),
+              };
+            }
+          }
+          return {
+            success: false,
+            error: errorMessage(err, 'No se pudo deshacer el movimiento.'),
+          };
+        }
       } catch (err) {
         return {
           success: false,
@@ -664,7 +1090,15 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setMovementPending(movementId, false);
       }
     },
-    [isConfigured, persistDemo, reloadAfterMutation, setMovementPending]
+    [
+      cancelPendingMovement,
+      isConfigured,
+      isOfflineNow,
+      persistDemo,
+      queueUndoMovement,
+      reloadAfterMutation,
+      setMovementPending,
+    ]
   );
 
   const createGroup = useCallback<AdminScoreboardState['createGroup']>(
@@ -685,6 +1119,10 @@ export function useAdminScoreboard(): AdminScoreboardState {
           success: false,
           error: 'El color debe tener formato hexadecimal #RRGGBB.',
         };
+      }
+
+      if (isConfigured && isOfflineNow()) {
+        return offlineMutationError('Crear grupos');
       }
 
       const activeCompetition = competitionRef.current;
@@ -761,7 +1199,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsGroupMutationPending(false);
       }
     },
-    [isConfigured, persistDemo, reloadGroups]
+    [isConfigured, isOfflineNow, offlineMutationError, persistDemo, reloadGroups]
   );
 
   const updateGroup = useCallback<AdminScoreboardState['updateGroup']>(
@@ -782,6 +1220,10 @@ export function useAdminScoreboard(): AdminScoreboardState {
           success: false,
           error: 'El color debe tener formato hexadecimal #RRGGBB.',
         };
+      }
+
+      if (isConfigured && isOfflineNow()) {
+        return offlineMutationError('Actualizar grupos');
       }
 
       const key = `group:${groupId}`;
@@ -856,13 +1298,17 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setGroupPending(groupId, false);
       }
     },
-    [isConfigured, persistDemo, reloadGroups, setGroupPending]
+    [isConfigured, isOfflineNow, offlineMutationError, persistDemo, reloadGroups, setGroupPending]
   );
 
   const deleteGroup = useCallback<AdminScoreboardState['deleteGroup']>(
     async (groupId) => {
       if (!permissionsRef.current.canManageGroups) {
         return { success: false, error: 'Tu rol no tiene permiso para gestionar grupos.' };
+      }
+
+      if (isConfigured && isOfflineNow()) {
+        return offlineMutationError('Eliminar grupos');
       }
 
       const key = `group:${groupId}`;
@@ -926,7 +1372,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setGroupPending(groupId, false);
       }
     },
-    [isConfigured, persistDemo, reloadGroups, setGroupPending]
+    [isConfigured, isOfflineNow, offlineMutationError, persistDemo, reloadGroups, setGroupPending]
   );
 
   const reorderGroups = useCallback<AdminScoreboardState['reorderGroups']>(
@@ -938,6 +1384,10 @@ export function useAdminScoreboard(): AdminScoreboardState {
       const activeCompetition = competitionRef.current;
       if (!activeCompetition) {
         return { success: false, error: 'No hay una competencia activa.' };
+      }
+
+      if (isConfigured && isOfflineNow()) {
+        return offlineMutationError('Reordenar grupos');
       }
 
       const key = 'reorder-groups';
@@ -979,7 +1429,16 @@ export function useAdminScoreboard(): AdminScoreboardState {
             groupIds,
           });
         if (rpcError) return { success: false, error: rpcError.message };
-        if (mountedRef.current) setGroups(sortGroups(data));
+        const current = snapshotRef.current;
+        if (current && current.competitionId === activeCompetition.id) {
+          commitSnapshot({
+            ...current,
+            groups: data,
+            fetchedAt: new Date().toISOString(),
+          });
+        } else {
+          await reloadGroups(activeCompetition.id);
+        }
         return { success: true };
       } catch (err) {
         return {
@@ -991,7 +1450,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsOrderPending(false);
       }
     },
-    [isConfigured, persistDemo]
+    [commitSnapshot, isConfigured, isOfflineNow, offlineMutationError, persistDemo, reloadGroups]
   );
 
   const resetScores = useCallback<AdminScoreboardState['resetScores']>(
@@ -1006,6 +1465,10 @@ export function useAdminScoreboard(): AdminScoreboardState {
       const activeCompetition = competitionRef.current;
       if (!activeCompetition) {
         return { success: false, error: 'No hay una competencia activa.' };
+      }
+
+      if (isConfigured && isOfflineNow()) {
+        return offlineMutationError('Reiniciar las puntuaciones');
       }
 
       const key = 'reset-scores';
@@ -1065,7 +1528,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsResetPending(false);
       }
     },
-    [isConfigured, persistDemo, reloadAllAfterMutation]
+    [isConfigured, isOfflineNow, offlineMutationError, persistDemo, reloadAllAfterMutation]
   );
 
   const clearScoreMovements = useCallback<
@@ -1082,6 +1545,10 @@ export function useAdminScoreboard(): AdminScoreboardState {
       const activeCompetition = competitionRef.current;
       if (!activeCompetition) {
         return { success: false, error: 'No hay una competencia activa.' };
+      }
+
+      if (isConfigured && isOfflineNow()) {
+        return { ...offlineMutationError('Borrar el historial'), success: false };
       }
 
       const key = 'clear-score-movements';
@@ -1117,14 +1584,14 @@ export function useAdminScoreboard(): AdminScoreboardState {
         setIsClearHistoryPending(false);
       }
     },
-    [isConfigured, persistDemo, reloadAllAfterMutation]
+    [isConfigured, isOfflineNow, offlineMutationError, persistDemo, reloadAllAfterMutation]
   );
 
   return {
-    competition,
-    groups,
-    movements,
-    profiles,
+    competition: effectiveCompetition,
+    groups: effectiveGroups,
+    movements: effectiveMovements,
+    profiles: effectiveProfiles,
     status,
     isConnected: status === 'SUBSCRIBED',
     isLoading,
@@ -1141,6 +1608,7 @@ export function useAdminScoreboard(): AdminScoreboardState {
     clearScoreMovements,
     pendingGroupIds,
     pendingMovementIds,
+    pendingSyncMovementIds,
     isBulkPending,
     isGroupMutationPending,
     isOrderPending,

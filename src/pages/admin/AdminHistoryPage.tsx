@@ -40,6 +40,7 @@ export const AdminHistoryPage: React.FC = () => {
     clearScoreMovements,
     isClearHistoryPending,
     pendingMovementIds,
+    pendingSyncMovementIds,
   } = useAdminScoreboard();
 
   const [filterGroupId, setFilterGroupId] = useState<string>('all');
@@ -120,9 +121,15 @@ export const AdminHistoryPage: React.FC = () => {
       const points = selectedEntry.points;
       showFeedback({
         type: 'success',
-        message: `Movimiento de ${points > 0 ? `+${points}` : points} pts revertido en ${
-          group?.name ?? 'el grupo'
-        }.`,
+        message: result.cancelledOffline
+          ? 'Movimiento local pendiente cancelado antes de enviarse al servidor.'
+          : result.queued
+            ? `Reversión de ${points > 0 ? `+${points}` : points} pts guardada sin conexión en ${
+                group?.name ?? 'el grupo'
+              }. Pendiente de sincronizar.`
+            : `Movimiento de ${points > 0 ? `+${points}` : points} pts revertido en ${
+                group?.name ?? 'el grupo'
+              }.`,
       });
       setSelectedEntry(null);
     } else {
@@ -273,6 +280,7 @@ export const AdminHistoryPage: React.FC = () => {
                 {filteredHistory.map((entry) => {
                   const group = groupMap.get(entry.group_id);
                   const isPending = pendingMovementIds.has(entry.id);
+                  const isPendingSync = pendingSyncMovementIds.has(entry.id);
                   const previousEpoch = isFromPreviousEpoch(entry);
 
                   return (
@@ -306,6 +314,9 @@ export const AdminHistoryPage: React.FC = () => {
                           </Badge>
                           {previousEpoch && (
                             <Badge variant="default">Ronda anterior</Badge>
+                          )}
+                          {isPendingSync && (
+                            <Badge variant="warning">Pendiente de sincronizar</Badge>
                           )}
                         </div>
                       </td>

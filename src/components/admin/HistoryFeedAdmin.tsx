@@ -12,6 +12,7 @@ export interface HistoryFeedAdminProps {
   onUndoClick?: (entry: ScoreMovementRow, groupName: string) => void;
   canUndo?: boolean;
   pendingMovementIds?: ReadonlySet<string>;
+  pendingSyncMovementIds?: ReadonlySet<string>;
   maxItems?: number;
   scoreEpoch?: number;
 }
@@ -30,6 +31,7 @@ export const HistoryFeedAdmin: React.FC<HistoryFeedAdminProps> = ({
   onUndoClick,
   canUndo = false,
   pendingMovementIds,
+  pendingSyncMovementIds,
   maxItems = 5,
   scoreEpoch,
 }) => {
@@ -53,6 +55,7 @@ export const HistoryFeedAdmin: React.FC<HistoryFeedAdminProps> = ({
         const groupName = group ? group.name : 'Grupo no encontrado';
         const groupColor = group ? group.color : '#739099';
         const isPending = pendingMovementIds?.has(entry.id) ?? false;
+        const isPendingSync = pendingSyncMovementIds?.has(entry.id) ?? false;
         const operatorName = resolveOperatorName(entry.created_by, profiles);
         const undoneByName = resolveOperatorName(entry.undone_by, profiles);
         const previousEpoch = (entry.score_epoch ?? 0) !== effectiveEpoch;
@@ -85,6 +88,11 @@ export const HistoryFeedAdmin: React.FC<HistoryFeedAdminProps> = ({
                   {previousEpoch && (
                     <span className="rounded bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted">
                       Ronda anterior
+                    </span>
+                  )}
+                  {isPendingSync && (
+                    <span className="rounded border border-arena/45 bg-arena/15 px-1.5 py-0.5 text-[10px] font-semibold text-arena">
+                      Pendiente de sincronizar
                     </span>
                   )}
                   {entry.undone && (

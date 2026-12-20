@@ -134,3 +134,19 @@ El modelo contempla 4 roles definidos:
 ## 7. Resiliencia y Funcionamiento Offline
 
 La capa de infraestructura en `src/services/storage.ts` define la abstracción `StorageService`, permitiendo almacenar en el navegador el estado completo del evento (grupos, puntos, auditoría) para tolerar caídas de conectividad y reconexiones automáticas en etapas posteriores.
+
+
+## Offline y PWA (Etapa 8)
+
+La aplicación se comporta como PWA mediante `vite-plugin-pwa` (manifest,
+precache del shell y `navigateFallback`). Para funcionar offline se usa
+IndexedDB/Dexie (`juv-scoreboard-offline`) con dos tablas: `snapshots` (última
+instantánea confirmada por competencia: competencia, grupos, movimientos y
+perfiles) y `outbox` (operaciones `pending`/`syncing`/`conflict`/`synced` con
+UUID de cliente como clave de idempotencia). `OfflineSyncEngine` procesa la cola
+al recuperar conexión con backoff exponencial y leases de 30 s; la proyección
+combina snapshot canónico + operaciones optimistas y no aplica conflictos.
+El servidor expone RPCs idempotentes `admin_record_score`,
+`admin_record_bulk_score` y `admin_undo_score_movement` con
+`p_client_operation_id` (migración `20261221000010_offline_idempotency.sql`).
+La estrategia completa, limitaciones y pruebas están en `docs/OFFLINE_SYNC.md`.

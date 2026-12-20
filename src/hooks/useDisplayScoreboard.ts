@@ -25,6 +25,11 @@ import {
   type MovementRealtimeChange,
 } from '@/domain/display';
 import {
+  offlineRepository,
+  projectScoreboard,
+} from '@/services/offline';
+import { useOfflineSync } from '@/hooks/useOfflineSync';
+import {
   DEMO_COMPETITION_ID,
   getLatestDemoCeremony,
   readDemoCeremonyStore,
@@ -83,6 +88,7 @@ function errorMessage(error: unknown, fallback: string): string {
 
 export function useDisplayScoreboard(): DisplayScoreboardState {
   const isConfigured = isSupabaseConfigured();
+  const { syncState } = useOfflineSync();
   const demoInitial = !isConfigured
     ? {
         store: readDemoScoreboardStore(),
@@ -135,6 +141,8 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
 
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
+  const syncOperationsRef = useRef(syncState.operations);
+  syncOperationsRef.current = syncState.operations;
   const reloadTimerRef = useRef<number | undefined>(undefined);
   const competitionIdRef = useRef<string | null>(null);
   competitionIdRef.current = competition?.id ?? null;
@@ -174,11 +182,49 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
     [isConfigured]
   );
 
+  const applyOfflineSnapshot = useCallback(async (): Promise<boolean> => {
+    try {
+      const cached = await offlineRepository.getLatestSnapshot();
+      if (!mountedRef.current || !cached) return false;
+      const projected = projectScoreboard(cached, syncOperationsRef.current);
+      hasLoadedRef.current = true;
+      setCompetition(projected.competition);
+      setGroups(sortGroupsForDisplay(projected.groups));
+      setMovements(
+        sortMovementsByRecent(
+          projected.movements,
+          Number.MAX_SAFE_INTEGER
+        )
+      );
+      setError(
+        'Sin conexión con Supabase. Se muestran los últimos datos sincronizados en este dispositivo.'
+      );
+      setLastUpdatedAt(cached.fetchedAt);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const loadData = useCallback(async () => {
     if (!isConfigured) return;
 
     if (!hasLoadedRef.current) {
       setIsLoading(true);
+    }
+
+    const browserOffline =
+      typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (browserOffline) {
+      const restored = await applyOfflineSnapshot();
+      if (!restored && mountedRef.current) {
+        hasLoadedRef.current = true;
+        setError(
+          'Sin conexión y sin datos sincronizados en este dispositivo. Conéctate una vez para habilitar el modo offline.'
+        );
+      }
+      if (mountedRef.current) setIsLoading(false);
+      return;
     }
 
     try {
@@ -222,16 +268,26 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
       setLastUpdatedAt(new Date().toISOString());
     } catch (err) {
       if (!mountedRef.current) return;
-      hasLoadedRef.current = true;
-      setError(
-        errorMessage(err, 'No se pudieron cargar los datos de proyección.')
-      );
+      const restored = await applyOfflineSnapshot();
+      if (!restored) {
+        hasLoadedRef.current = true;
+        setError(
+          errorMessage(err, 'No se pudieron cargar los datos de proyección.')
+        );
+      } else {
+        hasLoadedRef.current = true;
+      }
     } finally {
       if (mountedRef.current) {
         setIsLoading(false);
       }
     }
-  }, [isConfigured, loadCeremony, loadControlState]);
+  }, [
+    applyOfflineSnapshot,
+    isConfigured,
+    loadCeremony,
+    loadControlState,
+  ]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -299,7 +355,10 @@ export function useDisplayScoreboard(): DisplayScoreboardState {
       setIsOnline(true);
       if (isConfigured) void loadData();
     };
-    const handleOffline = () => setIsOnline(false);
+    const handleOffline = () => {
+      setIsOnline(false);
+      if (isConfigured && !hasLoadedRef.current) void loadData();
+    };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);

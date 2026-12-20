@@ -233,6 +233,83 @@ async function main() {
     }
   }
 
+  // 4c. Etapa 8: columnas de idempotencia y RPCs con clave de cliente.
+  const offlineChecks = [];
+
+  const {
+    data: offlineColumns,
+    error: offlineColumnsError,
+  } = await supabase
+    .from('score_movements')
+    .select(
+      'id, client_operation_id, undo_client_operation_id'
+    )
+    .limit(1);
+  offlineChecks.push([
+    'score_movements admite client_operation_id / undo_client_operation_id (Etapa 8)',
+    !offlineColumnsError,
+    offlineColumnsError?.message,
+  ]);
+
+  const anonRecordScoreError = await supabase.rpc('admin_record_score', {
+    p_group_id: '00000000-0000-0000-0000-000000000000',
+    p_points: 1,
+    p_operation_type: 'quick',
+    p_reason: null,
+    p_client_operation_id: '00000000-0000-0000-0000-000000000001',
+  });
+  offlineChecks.push([
+    'RPC admin_record_score con clave de idempotencia existe y está bloqueada para anon',
+    Boolean(anonRecordScoreError) &&
+      anonRecordScoreError.code !== 'PGRST202',
+    anonRecordScoreError.code === 'PGRST202'
+      ? 'función inexistente (migración 010 pendiente)'
+      : anonRecordScoreError
+        ? `rechazado (${anonRecordScoreError.code ?? 'sin código'})`
+        : 'PELIGRO: ejecutada por anon',
+  ]);
+
+  const anonRecordBulkError = await supabase.rpc('admin_record_bulk_score', {
+    p_competition_id: competition.id,
+    p_points: 1,
+    p_reason: null,
+    p_client_operation_id: '00000000-0000-0000-0000-000000000002',
+  });
+  offlineChecks.push([
+    'RPC admin_record_bulk_score con clave de idempotencia existe y está bloqueada para anon',
+    Boolean(anonRecordBulkError) &&
+      anonRecordBulkError.code !== 'PGRST202',
+    anonRecordBulkError.code === 'PGRST202'
+      ? 'función inexistente (migración 010 pendiente)'
+      : anonRecordBulkError
+        ? `rechazado (${anonRecordBulkError.code ?? 'sin código'})`
+        : 'PELIGRO: ejecutada por anon',
+  ]);
+
+  const anonUndoError = await supabase.rpc('admin_undo_score_movement', {
+    p_movement_id: '00000000-0000-0000-0000-000000000003',
+    p_client_operation_id: '00000000-0000-0000-0000-000000000004',
+  });
+  offlineChecks.push([
+    'RPC admin_undo_score_movement con clave de idempotencia existe y está bloqueada para anon',
+    Boolean(anonUndoError) && anonUndoError.code !== 'PGRST202',
+    anonUndoError.code === 'PGRST202'
+      ? 'función inexistente (migración 010 pendiente)'
+      : anonUndoError
+        ? `rechazado (${anonUndoError.code ?? 'sin código'})`
+        : 'PELIGRO: ejecutada por anon',
+  ]);
+
+  for (const [name, ok, detail] of offlineChecks) {
+    if (ok) {
+      console.log(`[OK]   ${name}${detail ? ` - ${detail}` : ''}`);
+    } else {
+      console.log(
+        `[WARN] ${name} no verificada${detail ? ` - ${detail}` : ''}. Aplica supabase/migrations/20261221000010_offline_idempotency.sql.`
+      );
+    }
+  }
+
   // 4d. Tutti Frutti: verificación de migraciones 008 y 009 con clave anónima
   const tuttiFruttiChecks = [];
 

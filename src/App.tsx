@@ -1,6 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom';
-import { AuthProvider } from '@/contexts';
+import { AuthProvider, OfflineSyncProvider } from '@/contexts';
 import { AdminLayout, DisplayLayout } from '@/layouts';
 import { ProtectedRoute } from '@/components/auth';
 import {
@@ -24,7 +24,8 @@ import {
 export const App: React.FC = () => {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <OfflineSyncProvider>
+        <BrowserRouter>
         <Routes>
           {/* Landing Portal */}
           <Route path="/" element={<HomePage />} />
@@ -97,7 +98,8 @@ export const App: React.FC = () => {
           {/* Fallback */}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
-      </BrowserRouter>
+        </BrowserRouter>
+      </OfflineSyncProvider>
     </AuthProvider>
   );
 };
