@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type { TuttiFruttiDisplayState } from '@/types/tuttiFrutti';
 import {
+  buildGroupAnswerSlides,
   calculateTuttiRanking,
   getRandomLetter,
+  getWrappedCarouselIndex,
   resolveTuttiCountdown,
   resolveTuttiTimer,
 } from '@/domain/tuttiFrutti';
@@ -14,6 +16,12 @@ export interface TuttiFruttiSceneProps {
   clockOffsetMs: number;
   isLoading: boolean;
   error: string | null;
+}
+
+function answerScoreClasses(score: number): string {
+  if (score >= 100) return 'border-salvia/60 bg-salvia/15 text-salvia';
+  if (score >= 50) return 'border-arena/60 bg-arena/15 text-arena';
+  return 'border-line bg-surface-2 text-muted';
 }
 
 export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
@@ -42,7 +50,33 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
     () => state?.submissions ?? [],
     [state?.submissions]
   );
+  const answerSlides = useMemo(
+    () => buildGroupAnswerSlides(groups, sections, submissions),
+    [groups, sections, submissions]
+  );
+  const [answerSlideIndex, setAnswerSlideIndex] = useState(0);
   const isLetterPhase = round?.status === 'letter';
+  const isAnswerShowcasePhase =
+    round?.status === 'review' || round?.status === 'results';
+
+  useEffect(() => {
+    setAnswerSlideIndex(0);
+  }, [round?.id, round?.status]);
+
+  useEffect(() => {
+    if (!isAnswerShowcasePhase || answerSlides.length <= 1) return;
+    const timeout = window.setTimeout(() => {
+      setAnswerSlideIndex((current) =>
+        getWrappedCarouselIndex(current, answerSlides.length, 1)
+      );
+    }, 12_000);
+    return () => window.clearTimeout(timeout);
+  }, [
+    answerSlideIndex,
+    answerSlides.length,
+    isAnswerShowcasePhase,
+    round?.id,
+  ]);
 
   useEffect(() => {
     if (!isLetterPhase) return;
@@ -438,32 +472,46 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
 
   if (round.status === 'review' || round.status === 'results') {
     const isResults = round.status === 'results';
+    const activeIndex =
+      answerSlides.length > 0 ? answerSlideIndex % answerSlides.length : 0;
+    const activeSlide = answerSlides[activeIndex] ?? null;
+    const goToAnswerSlide = (delta: number) => {
+      if (answerSlides.length <= 1) return;
+      setAnswerSlideIndex((current) =>
+        getWrappedCarouselIndex(
+          current % answerSlides.length,
+          answerSlides.length,
+          delta
+        )
+      );
+    };
+
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-[clamp(0.5rem,1.1vh,1rem)] overflow-y-auto pr-1">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/85 px-4 py-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-[clamp(0.45rem,1vh,0.9rem)] overflow-y-auto pr-1">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/85 px-4 py-2.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-[clamp(3.5rem,10vh,6rem)] w-[clamp(3.5rem,10vh,6rem)] items-center justify-center rounded-2xl border-2 border-arena/60 bg-arena/10">
-              <span className="font-black leading-none text-arena text-[clamp(2.2rem,7vw,5rem)]">
+            <div className="flex h-[clamp(3rem,8.5vh,5rem)] w-[clamp(3rem,8.5vh,5rem)] items-center justify-center rounded-2xl border-2 border-arena/60 bg-arena/10">
+              <span className="font-black leading-none text-arena text-[clamp(2rem,6vw,4.2rem)]">
                 {round.letter}
               </span>
             </div>
             <div>
-              <p className="text-[clamp(0.6rem,0.85vw,0.85rem)] font-bold uppercase tracking-[0.25em] text-muted">
+              <p className="text-[clamp(0.58rem,0.82vw,0.82rem)] font-bold uppercase tracking-[0.25em] text-muted">
                 {match.name} · Ronda #{round.round_number}
               </p>
-              <p className="text-[clamp(1rem,1.8vw,1.6rem)] font-black text-ink">
+              <p className="text-[clamp(0.9rem,1.65vw,1.45rem)] font-black leading-tight text-ink">
                 {isResults
-                  ? 'Resultados de la ronda'
-                  : 'Revisión manual en curso'}
+                  ? 'Resultados y respuestas de la ronda'
+                  : 'Respuestas de los grupos · revisión en curso'}
               </p>
-              <p className="text-[clamp(0.6rem,0.85vw,0.85rem)] text-muted">
+              <p className="text-[clamp(0.58rem,0.82vw,0.82rem)] text-muted">
                 {submissions.length} / {groups.length} grupos enviaron
                 {isResults ? '' : ' · puntuando 0 / +50 / +100'}
               </p>
             </div>
           </div>
           <span
-            className={`rounded-full border px-3 py-1 text-[clamp(0.6rem,0.85vw,0.85rem)] font-black ${
+            className={`rounded-full border px-3 py-1 text-[clamp(0.58rem,0.82vw,0.82rem)] font-black ${
               isResults
                 ? 'border-salvia/60 bg-salvia/15 text-salvia'
                 : 'border-azulgris/60 bg-azulgris/15 text-azulgris'
@@ -473,73 +521,203 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-          {roundRankings.map((row) => {
-            const hasSubmitted = submissionsByGroup.has(row.groupId);
-            const medal =
-              row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : `${row.rank}°`;
-            return (
-              <motion.div
-                key={row.groupId}
-                layout
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className={`flex items-center justify-between gap-3 rounded-2xl border px-[clamp(0.8rem,1.4vw,1.4rem)] py-[clamp(0.55rem,1.2vh,1rem)] ${
-                  row.rank === 1
-                    ? 'border-arena/70 bg-arena/10'
-                    : hasSubmitted
-                      ? 'border-line bg-surface/85'
-                      : 'border-line/60 bg-surface/50 opacity-75'
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="w-[clamp(1.7rem,2.6vw,2.8rem)] shrink-0 text-center text-[clamp(0.8rem,1.4vw,1.5rem)] font-black text-arena">
-                    {medal}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="h-[clamp(1rem,2vw,2rem)] w-[clamp(1rem,2vw,2rem)] shrink-0 rounded-lg border border-line"
-                    style={{ backgroundColor: row.groupColor }}
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-[clamp(0.85rem,1.45vw,1.5rem)] font-black leading-tight text-ink">
-                      {row.groupName}
-                    </p>
-                    <p className="text-[clamp(0.55rem,0.75vw,0.78rem)] font-semibold text-muted">
-                      {hasSubmitted
-                        ? isResults
-                          ? 'Ronda completada'
-                          : 'Respuestas revisadas'
-                        : 'Sin envío'}
-                      {row.isTied ? ' · Empate' : ''}
-                    </p>
-                  </div>
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-[clamp(0.45rem,1vh,0.9rem)] lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+          <section className="flex min-h-0 flex-col gap-[clamp(0.4rem,0.85vh,0.8rem)] rounded-2xl border border-arena/40 bg-surface/85 p-[clamp(0.6rem,1.1vw,1.1rem)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                  aria-hidden="true"
+                  className="h-[clamp(1.3rem,2.3vw,2.1rem)] w-[clamp(1.3rem,2.3vw,2.1rem)] shrink-0 rounded-xl border border-line"
+                  style={{
+                    backgroundColor: activeSlide?.groupColor ?? '#647475',
+                  }}
+                />
+                <div className="min-w-0">
+                  <p className="truncate text-[clamp(0.85rem,1.5vw,1.45rem)] font-black leading-tight text-ink">
+                    {activeSlide?.groupName ?? 'Sin grupos'}
+                  </p>
+                  <p className="text-[clamp(0.55rem,0.78vw,0.78rem)] font-semibold text-muted">
+                    {activeSlide?.hasSubmission
+                      ? `Envío #${activeSlide.finishOrder} · ${activeSlide.totalScore} pts`
+                      : 'Sin envío en esta ronda'}
+                    {answerSlides.length > 1
+                      ? ' · las respuestas rotan cada 12 s'
+                      : ''}
+                  </p>
                 </div>
-                <span className="shrink-0 font-mono text-[clamp(1.1rem,2.4vw,2.5rem)] font-black leading-none text-arena">
-                  {row.roundScore}
-                  <span className="ml-1 text-[clamp(0.55rem,0.8vw,0.85rem)] font-bold text-muted">
-                    pts
-                  </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[clamp(0.58rem,0.82vw,0.82rem)] font-black text-muted">
+                  {answerSlides.length > 0 ? activeIndex + 1 : 0} /{' '}
+                  {answerSlides.length}
                 </span>
-              </motion.div>
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-2 gap-[clamp(0.3rem,0.6vw,0.6rem)] sm:grid-cols-3 lg:grid-cols-4">
-          {sections.map((section, index) => (
-            <div
-              key={section.id}
-              className="flex items-center gap-2 rounded-xl border border-line/80 bg-surface/70 px-2.5 py-1.5"
-            >
-              <span className="font-mono text-[clamp(0.55rem,0.78vw,0.78rem)] font-black text-arena">
-                {index + 1}
-              </span>
-              <span className="min-w-0 truncate text-[clamp(0.62rem,0.92vw,0.92rem)] font-semibold text-ink">
-                {section.name}
-              </span>
+                <button
+                  type="button"
+                  disabled={answerSlides.length <= 1}
+                  onClick={() => goToAnswerSlide(-1)}
+                  aria-label="Grupo anterior"
+                  className="flex h-[clamp(1.9rem,3.4vh,2.5rem)] w-[clamp(1.9rem,3.4vh,2.5rem)] items-center justify-center rounded-lg border border-line bg-surface-2 text-[clamp(0.7rem,1vw,1rem)] font-black text-ink transition-colors hover:border-arena/50 disabled:opacity-40"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  disabled={answerSlides.length <= 1}
+                  onClick={() => goToAnswerSlide(1)}
+                  aria-label="Siguiente grupo"
+                  className="flex h-[clamp(1.9rem,3.4vh,2.5rem)] w-[clamp(1.9rem,3.4vh,2.5rem)] items-center justify-center rounded-lg border border-line bg-surface-2 text-[clamp(0.7rem,1vw,1rem)] font-black text-ink transition-colors hover:border-arena/50 disabled:opacity-40"
+                >
+                  →
+                </button>
+              </div>
             </div>
-          ))}
+
+            {activeSlide?.hasSubmission ? (
+              <div className="grid grid-cols-1 gap-[clamp(0.3rem,0.65vw,0.65rem)] sm:grid-cols-2">
+                {activeSlide.answers.map((answer, index) => (
+                  <motion.div
+                    key={`${activeSlide.groupId}-${answer.roundSectionId}`}
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: index * 0.04 }}
+                    className="flex flex-col gap-1 rounded-xl border border-line bg-bg/55 px-[clamp(0.55rem,0.9vw,0.9rem)] py-[clamp(0.35rem,0.75vh,0.65rem)]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p
+                        title={answer.sectionName}
+                        className="min-w-0 truncate text-[clamp(0.52rem,0.76vw,0.78rem)] font-bold uppercase tracking-wide text-muted"
+                      >
+                        {index + 1}. {answer.sectionName}
+                      </p>
+                      <span
+                        className={`shrink-0 rounded-full border px-2 py-0.5 font-mono text-[clamp(0.52rem,0.74vw,0.76rem)] font-black ${answerScoreClasses(answer.score)}`}
+                      >
+                        {answer.score} pts
+                      </span>
+                    </div>
+                    <p
+                      className={`break-words text-[clamp(0.72rem,1.18vw,1.18rem)] leading-snug ${
+                        answer.answerText.trim()
+                          ? 'font-black text-ink'
+                          : 'font-semibold italic text-muted/70'
+                      }`}
+                    >
+                      {answer.answerText.trim()
+                        ? answer.answerText
+                        : '(sin respuesta)'}
+                    </p>
+                  </motion.div>
+                ))}
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-line bg-bg/35 px-4 py-6 text-center">
+                <span className="text-3xl">📭</span>
+                <p className="text-[clamp(0.82rem,1.3vw,1.25rem)] font-black text-ink">
+                  Sin respuestas de este grupo
+                </p>
+                <p className="text-[clamp(0.58rem,0.82vw,0.82rem)] text-muted">
+                  El grupo no envió respuestas en esta ronda.
+                </p>
+              </div>
+            )}
+
+            {answerSlides.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {answerSlides.map((slide, index) => {
+                  const isActive = index === activeIndex;
+                  return (
+                    <button
+                      key={slide.groupId}
+                      type="button"
+                      onClick={() => setAnswerSlideIndex(index)}
+                      aria-label={`Ver respuestas de ${slide.groupName}`}
+                      aria-pressed={isActive}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-[clamp(0.4rem,0.7vw,0.65rem)] py-1 text-[clamp(0.5rem,0.72vw,0.74rem)] font-bold transition-colors ${
+                        isActive
+                          ? 'border-arena bg-arena/15 text-ink'
+                          : 'border-line bg-bg/50 text-muted hover:border-arena/40'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: slide.groupColor }}
+                      />
+                      <span className="max-w-[8rem] truncate">
+                        {slide.groupName}
+                      </span>
+                      <span>{slide.hasSubmission ? '✓' : '·'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <aside className="flex min-h-0 flex-col gap-2 rounded-2xl border border-line bg-surface/85 p-[clamp(0.6rem,1.1vw,1.1rem)]">
+            <div>
+              <p className="text-[clamp(0.55rem,0.78vw,0.78rem)] font-bold uppercase tracking-[0.25em] text-muted">
+                {isResults ? 'Resultados' : 'Puntuación en vivo'}
+              </p>
+              <p className="text-[clamp(0.78rem,1.15vw,1.15rem)] font-black text-ink">
+                Ranking de la ronda
+              </p>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
+              {roundRankings.map((row) => {
+                const hasSubmitted = submissionsByGroup.has(row.groupId);
+                const medal =
+                  row.rank === 1
+                    ? '🥇'
+                    : row.rank === 2
+                      ? '🥈'
+                      : row.rank === 3
+                        ? '🥉'
+                        : `${row.rank}°`;
+                return (
+                  <motion.div
+                    key={row.groupId}
+                    layout
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-[clamp(0.5rem,0.85vw,0.85rem)] py-[clamp(0.35rem,0.8vh,0.65rem)] ${
+                      row.rank === 1
+                        ? 'border-arena/70 bg-arena/10'
+                        : hasSubmitted
+                          ? 'border-line bg-surface/85'
+                          : 'border-line/60 bg-surface/50 opacity-75'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="w-[clamp(1.5rem,2.3vw,2.4rem)] shrink-0 text-center text-[clamp(0.72rem,1.2vw,1.3rem)] font-black text-arena">
+                        {medal}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="h-[clamp(0.8rem,1.5vw,1.5rem)] w-[clamp(0.8rem,1.5vw,1.5rem)] shrink-0 rounded-lg border border-line"
+                        style={{ backgroundColor: row.groupColor }}
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-[clamp(0.72rem,1.1vw,1.15rem)] font-black leading-tight text-ink">
+                          {row.groupName}
+                        </p>
+                        <p className="text-[clamp(0.5rem,0.7vw,0.72rem)] font-semibold text-muted">
+                          {hasSubmitted ? 'Con respuestas' : 'Sin envío'}
+                          {row.isTied ? ' · Empate' : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 font-mono text-[clamp(0.95rem,1.9vw,1.85rem)] font-black leading-none text-arena">
+                      {row.roundScore}
+                      <span className="ml-1 text-[clamp(0.5rem,0.72vw,0.75rem)] font-bold text-muted">
+                        pts
+                      </span>
+                    </span>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </aside>
         </div>
       </div>
     );

@@ -8,9 +8,11 @@ import type {
   TuttiFruttiSubmissionInfo,
 } from '@/types/tuttiFrutti';
 import {
+  buildGroupAnswerSlides,
   calculateTuttiRanking,
   formatTuttiSummaryClipboard,
   getRandomLetter,
+  getWrappedCarouselIndex,
   matchesStartingLetter,
   resolveTuttiCountdown,
   resolveTuttiTimer,
@@ -87,6 +89,9 @@ export const AdminTuttiFruttiPage: React.FC = () => {
   );
   const [isFinishMatchOpen, setIsFinishMatchOpen] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [selectedReviewGroupId, setSelectedReviewGroupId] = useState<
+    string | null
+  >(null);
   const feedbackTimerRef = useRef<number | undefined>(undefined);
   const copiedTimerRef = useRef<number | undefined>(undefined);
 
@@ -133,6 +138,33 @@ export const AdminTuttiFruttiPage: React.FC = () => {
     () => adminState?.submissions ?? [],
     [adminState?.submissions]
   );
+  const reviewSlides = useMemo(
+    () => buildGroupAnswerSlides(groups, roundSections, submissions),
+    [groups, roundSections, submissions]
+  );
+  const selectedReviewSlide = useMemo(() => {
+    if (reviewSlides.length === 0) return null;
+    if (selectedReviewGroupId) {
+      const explicit = reviewSlides.find(
+        (slide) => slide.groupId === selectedReviewGroupId
+      );
+      if (explicit) return explicit;
+    }
+    return (
+      reviewSlides.find((slide) => slide.hasSubmission) ??
+      reviewSlides[0] ??
+      null
+    );
+  }, [reviewSlides, selectedReviewGroupId]);
+  const selectedReviewIndex = selectedReviewSlide
+    ? reviewSlides.findIndex(
+        (slide) => slide.groupId === selectedReviewSlide.groupId
+      )
+    : -1;
+
+  useEffect(() => {
+    setSelectedReviewGroupId(null);
+  }, [round?.id, round?.status]);
 
   const activeSectionsCount = useMemo(
     () => sections.filter((section) => section.is_active).length,
@@ -254,6 +286,18 @@ export const AdminTuttiFruttiPage: React.FC = () => {
     } else {
       showFeedback('error', result.error ?? 'No se pudo comenzar la ronda.');
     }
+  };
+
+  const handleNavigateReviewGroup = (delta: number) => {
+    if (reviewSlides.length === 0) return;
+    const currentIndex = selectedReviewIndex >= 0 ? selectedReviewIndex : 0;
+    const nextIndex = getWrappedCarouselIndex(
+      currentIndex,
+      reviewSlides.length,
+      delta
+    );
+    const nextSlide = reviewSlides[nextIndex];
+    if (nextSlide) setSelectedReviewGroupId(nextSlide.groupId);
   };
 
   const handleStartRound = async () => {
@@ -1225,24 +1269,116 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                       Revisión manual · letra {round.letter}
                     </p>
                     <p className="mt-0.5">
-                      Puntúa cada respuesta con 0, +50 o +100. No hay validación
+                      Recorre uno por uno todos los grupos de la partida y
+                      puntúa cada respuesta con 0, +50 o +100. No hay validación
                       automática; la advertencia por letra inicial es solo
                       visual.
                     </p>
                   </div>
 
-                  {submissions.length === 0 ? (
+                  {reviewSlides.length === 0 ? (
                     <EmptyState
                       icon="📭"
-                      title="No hubo envíos"
-                      description="Ningún grupo envió respuestas en esta ronda. Puedes publicar los resultados con 0 puntos."
+                      title="Sin grupos en esta partida"
+                      description="No hay grupos congelados para revisar en esta ronda."
                     />
                   ) : (
-                    <div className="space-y-3">
-                      {submissions.map((submission) =>
-                        renderReviewSubmission(submission)
+                    <>
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-muted">
+                            Equipos ({reviewSlides.length}) · selecciona un
+                            grupo para revisar sus 7 respuestas
+                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={reviewSlides.length <= 1}
+                              onClick={() => handleNavigateReviewGroup(-1)}
+                            >
+                              ← Anterior
+                            </Button>
+                            <span className="min-w-14 text-center text-xs font-bold text-muted">
+                              {selectedReviewIndex + 1} / {reviewSlides.length}
+                            </span>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={reviewSlides.length <= 1}
+                              onClick={() => handleNavigateReviewGroup(1)}
+                            >
+                              Siguiente →
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div
+                          role="tablist"
+                          aria-label="Grupos de la ronda"
+                          className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-3"
+                        >
+                          {reviewSlides.map((slide) => {
+                            const active =
+                              slide.groupId === selectedReviewSlide?.groupId;
+                            return (
+                              <button
+                                key={slide.groupId}
+                                type="button"
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() =>
+                                  setSelectedReviewGroupId(slide.groupId)
+                                }
+                                className={`flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors ${
+                                  active
+                                    ? 'border-arena bg-arena/15 text-ink ring-2 ring-arena/40'
+                                    : slide.hasSubmission
+                                      ? 'border-line bg-bg/50 text-ink hover:border-arena/50'
+                                      : 'border-line/60 bg-bg/30 text-muted hover:border-arena/40'
+                                }`}
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <span
+                                    aria-hidden="true"
+                                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                    style={{
+                                      backgroundColor: slide.groupColor,
+                                    }}
+                                  />
+                                  <span className="truncate">
+                                    {slide.groupName}
+                                  </span>
+                                </span>
+                                <span className="shrink-0 font-mono text-[11px] font-black">
+                                  {slide.hasSubmission
+                                    ? `✓ #${slide.finishOrder} · ${slide.totalScore} pts`
+                                    : 'Sin envío'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {selectedReviewSlide?.hasSubmission ? (
+                        (() => {
+                          const submission = submissions.find(
+                            (item) =>
+                              item.groupId === selectedReviewSlide.groupId
+                          );
+                          return submission
+                            ? renderReviewSubmission(submission)
+                            : null;
+                        })()
+                      ) : (
+                        <EmptyState
+                          icon="📭"
+                          title={`${selectedReviewSlide?.groupName ?? 'Este grupo'} no envió respuestas`}
+                          description="Este grupo no tiene envío en la ronda. Puedes revisar otro equipo o publicar los resultados con 0 puntos para este grupo."
+                        />
                       )}
-                    </div>
+                    </>
                   )}
 
                   <div className="flex flex-wrap gap-2">
