@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const migrationPath = resolve(
+  process.cwd(),
+  'supabase/migrations/20261220000009_tutti_frutti_module.sql'
+);
+const schemaPath = resolve(process.cwd(), 'supabase/schema.sql');
+const migrationSql = readFileSync(migrationPath, 'utf8');
+const schemaSql = readFileSync(schemaPath, 'utf8');
+
+const RPC_NAMES = [
+  'admin_get_tutti_frutti_state',
+  'get_tutti_frutti_display_state',
+  'claim_tutti_frutti_token',
+  'get_tutti_frutti_player_state',
+  'submit_tutti_frutti_answers',
+  'admin_manage_tutti_frutti_sections',
+  'admin_ensure_tutti_frutti_tokens',
+  'admin_start_tutti_frutti_match',
+  'admin_start_tutti_frutti_round',
+  'admin_lock_tutti_frutti_round',
+  'admin_finish_tutti_frutti_round',
+  'admin_score_tutti_frutti_answer',
+  'admin_publish_tutti_frutti_round',
+  'admin_finish_tutti_frutti_match',
+  'admin_set_tutti_frutti_scene',
+];
+
+describe('Tutti Frutti - contrato SQL de migración 009', () => {
+  it('define todas las tablas con RLS y sin acceso DML directo', () => {
+    const tables = [
+      'tutti_frutti_sections',
+      'tutti_frutti_group_tokens',
+      'tutti_frutti_matches',
+      'tutti_frutti_match_groups',
+      'tutti_frutti_rounds',
+      'tutti_frutti_round_sections',
+      'tutti_frutti_submissions',
+      'tutti_frutti_answers',
+    ];
+    for (const table of tables) {
+      expect(migrationSql).toContain(`CREATE TABLE IF NOT EXISTS public.${table}`);
+      expect(migrationSql).toContain(
+        `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;`
+      );
+      expect(migrationSql).toContain(
+        `REVOKE ALL ON TABLE public.${table} FROM anon, authenticated;`
+      );
+    }
+  });
+
+  it('define todas las funciones RPC en migración y esquema consolidado', () => {
+    for (const name of RPC_NAMES) {
+      expect(migrationSql).toContain(`FUNCTION public.${name}`);
+      expect(schemaSql).toContain(`FUNCTION public.${name}`);
+    }
+  });
+
+  it('restringe operaciones de operador a Admin, Helper y Superadmin', () => {
+    expect(
+      migrationSql.match(
+        /ARRAY\['Admin', 'Helper', 'Superadmin'\]::public\.user_role\[\]/g
+      )?.length
+    ).toBeGreaterThanOrEqual(11);
+    expect(migrationSql).toContain(
+      "IF v_token.claimed_device_id IS NOT NULL\n     AND v_token.claimed_device_id <> p_device_id THEN"
+    );
+    expect(migrationSql).toContain(
+      'Este enlace ya está vinculado a otro dispositivo.'
+    );
+  });
+
+  it('habilita la escena tutti_frutti en la restricción de proyección', () => {
+    expect(migrationSql).toContain(
+      "CHECK (scene IN ('scoreboard', 'ceremony', 'tutti_frutti'))"
+    );
+    expect(schemaSql).toContain(
+      "CHECK (scene IN ('scoreboard', 'ceremony', 'tutti_frutti'))"
+    );
+  });
+
+  it('aplica reglas de secciones, contador y puntuación manual', () => {
+    expect(migrationSql).toContain('IF v_active_count < 7 THEN');
+    expect(migrationSql).toContain("interval '120 seconds'");
+    expect(migrationSql).toContain(
+      'v_new_ends_at := v_now + ((v_round.ends_at - v_now) / 2);'
+    );
+    expect(migrationSql).toContain('p_score NOT IN (0, 50, 100)');
+    expect(migrationSql).toContain(
+      "p_scene NOT IN ('tutti_frutti', 'scoreboard')"
+    );
+    // Los puntos de Tutti Frutti nunca se insertan en score_movements.
+    expect(migrationSql).not.toMatch(/INSERT INTO public\.score_movements/i);
+  });
+});

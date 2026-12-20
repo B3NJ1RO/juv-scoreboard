@@ -7,12 +7,13 @@ import {
   resolveTimerSnapshot,
   type DisplayTimerSnapshot,
 } from '@/domain/display';
-import { useDisplayScoreboard } from '@/hooks';
+import { useDisplayScoreboard, useTuttiFruttiDisplay } from '@/hooks';
 import {
   CeremonyScene,
   DisplayGroupBarsList,
   DisplayTimerOverlay,
   ObsHeader,
+  TuttiFruttiScene,
 } from '@/components/display';
 import { LoadingScreen } from '@/components/common';
 
@@ -78,6 +79,9 @@ export const ScoreboardDisplayPage: React.FC = () => {
   const activeScene = resolveActiveScene(displayState, Boolean(publication));
   const connectionMeta = getDisplayConnectionMeta(connectionState);
 
+  const { displayState: tuttiFruttiState, clockOffsetMs: tuttiClockOffsetMs, isLoading: tuttiFruttiLoading, error: tuttiFruttiError } =
+    useTuttiFruttiDisplay(activeScene === 'tutti_frutti');
+
   return (
     <div className="relative flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
       <ObsHeader
@@ -95,6 +99,13 @@ export const ScoreboardDisplayPage: React.FC = () => {
             results={results}
             isLoading={isLoading}
             error={error}
+          />
+        ) : activeScene === 'tutti_frutti' ? (
+          <TuttiFruttiScene
+            state={tuttiFruttiState}
+            clockOffsetMs={tuttiClockOffsetMs}
+            isLoading={tuttiFruttiLoading}
+            error={tuttiFruttiError}
           />
         ) : isLoading && barItems.length === 0 ? (
           <div className="flex min-h-0 flex-1 items-center justify-center">

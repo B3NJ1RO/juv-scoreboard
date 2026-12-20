@@ -6,3 +6,4 @@ export * from './DisplayMovementFeed';
 export * from './DisplayGroupBars';
 export * from './DisplayTimerOverlay';
 export * from './CeremonyScene';
+export * from './TuttiFruttiScene';

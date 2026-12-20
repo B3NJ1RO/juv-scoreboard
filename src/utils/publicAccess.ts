@@ -33,6 +33,41 @@ export function buildPublicDisplayUrl(input: {
   }
 }
 
+/**
+ * Construye la URL pública del enlace de juego de un grupo (`/play/:token`).
+ * Usa la URL configurada de la app o, en su defecto, el origen actual.
+ */
+export function buildPublicPlayUrl(input: {
+  configuredUrl?: string | null;
+  origin?: string | null;
+  token: string;
+}): string {
+  const token = encodeURIComponent(input.token);
+  const configured = (input.configuredUrl ?? '').trim();
+  const origin = (input.origin ?? '').trim();
+  const baseRaw = configured || origin;
+  if (!baseRaw) return `/play/${token}`;
+
+  if (/^https?:\/\//i.test(baseRaw)) {
+    try {
+      const parsed = new URL(baseRaw);
+      parsed.hash = '';
+      parsed.search = '';
+      let basePath = parsed.pathname.replace(/\/+$/, '');
+      if (basePath.endsWith('/display')) {
+        basePath = basePath.slice(0, -'/display'.length);
+      }
+      parsed.pathname = `${basePath}/play/${token}`;
+      return parsed.toString();
+    } catch {
+      // continúa con el fallback relativo
+    }
+  }
+
+  const normalized = baseRaw.replace(/\/+$/, '');
+  return `${normalized}/play/${token}`;
+}
+
 export function isLocalhostUrl(url: string): boolean {
   try {
     const parsed = new URL(url);

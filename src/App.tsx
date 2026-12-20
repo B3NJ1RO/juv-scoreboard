@@ -15,6 +15,9 @@ import {
   AdminControlPage,
   AdminUsersPage,
   AdminAccessPage,
+  AdminTuttiFruttiPage,
+  AdminTuttiFruttiQrPage,
+  TuttiFruttiPlayPage,
   ScoreboardDisplayPage,
 } from '@/pages';
 
@@ -59,8 +62,31 @@ export const App: React.FC = () => {
               }
             />
             <Route path="access" element={<AdminAccessPage />} />
+            <Route
+              path="tutti-frutti"
+              element={
+                <ProtectedRoute
+                  allowedRoles={['Admin', 'Helper', 'Superadmin']}
+                >
+                  <AdminTuttiFruttiPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="tutti-frutti/qr"
+              element={
+                <ProtectedRoute
+                  allowedRoles={['Admin', 'Helper', 'Superadmin']}
+                >
+                  <AdminTuttiFruttiQrPage />
+                </ProtectedRoute>
+              }
+            />
             <Route path="status" element={<AdminSystemPage />} />
           </Route>
+
+          {/* Tutti Frutti: página pública por grupo (sin login) */}
+          <Route path="/play/:token" element={<TuttiFruttiPlayPage />} />
 
           {/* Projection / Display Routes (public for OBS) */}
           <Route path="/display" element={<DisplayLayout />}>

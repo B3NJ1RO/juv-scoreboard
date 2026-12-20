@@ -173,6 +173,18 @@ describe('Escena activa de /display', () => {
         true
       )
     ).toBe('scoreboard');
+    expect(
+      resolveActiveScene(
+        { scene: 'tutti_frutti', ceremony_publication_id: null },
+        false
+      )
+    ).toBe('tutti_frutti');
+    expect(
+      resolveActiveScene(
+        { scene: 'tutti_frutti', ceremony_publication_id: 'pub-1' },
+        true
+      )
+    ).toBe('tutti_frutti');
     expect(resolveActiveScene(null, true)).toBe('scoreboard');
   });
 });

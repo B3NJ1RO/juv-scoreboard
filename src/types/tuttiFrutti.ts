@@ -7,6 +7,8 @@ export type TuttiFruttiRoundStatus =
 
 export type TuttiFruttiMatchStatus = 'active' | 'finished';
 
+export type TuttiFruttiScore = 0 | 50 | 100;
+
 export const SPANISH_ALPHABET = [
   'A',
   'B',
@@ -115,56 +117,118 @@ export interface TuttiFruttiAnswerRow {
   submission_id: string;
   round_section_id: string;
   answer_text: string;
-  score: 0 | 50 | 100;
+  score: TuttiFruttiScore;
   scored_by: string | null;
   scored_at: string | null;
 }
 
-export interface TuttiFruttiSubmissionWithAnswers {
-  submission: TuttiFruttiSubmissionRow;
+/** Grupo congelado dentro de una partida (shape JSON de las RPC). */
+export interface TuttiFruttiMatchGroupInfo {
+  groupId: string;
+  groupName: string;
+  groupColor: string;
+  groupOrder: number;
+}
+
+/** Sección elegida para una ronda (shape JSON de las RPC). */
+export interface TuttiFruttiRoundSectionInfo {
+  id: string;
+  sectionId: string | null;
+  name: string;
+  displayOrder: number;
+}
+
+export interface TuttiFruttiTokenInfo {
+  id: string;
+  groupId: string;
+  groupName: string;
+  groupColor: string;
+  token: string;
+  claimedDeviceId: string | null;
+  claimedAt: string | null;
+}
+
+export interface TuttiFruttiAnswerInfo {
+  id: string;
+  answerText: string;
+  score: TuttiFruttiScore;
+  scoredAt: string | null;
+}
+
+export interface TuttiFruttiSubmissionInfo {
+  id: string;
+  roundId: string;
+  groupId: string;
+  finishOrder: number;
+  submittedAt: string;
+  answers: Record<string, TuttiFruttiAnswerInfo>;
+}
+
+export interface TuttiFruttiRoundScoreInfo {
+  roundId: string;
+  roundNumber: number;
+  letter: string;
+  groupId: string;
+  roundScore: number;
+}
+
+export interface TuttiFruttiAdminState {
+  competitionId: string;
+  match: TuttiFruttiMatchRow | null;
+  round: TuttiFruttiRoundRow | null;
+  sections: TuttiFruttiSectionRow[];
+  roundSections: TuttiFruttiRoundSectionInfo[];
+  groups: TuttiFruttiMatchGroupInfo[];
+  tokens: TuttiFruttiTokenInfo[];
+  submissions: TuttiFruttiSubmissionInfo[];
+  roundScores: TuttiFruttiRoundScoreInfo[];
+  serverNow: string;
+}
+
+export interface TuttiFruttiDisplaySubmission {
   groupId: string;
   groupName: string;
   groupColor: string;
   finishOrder: number;
   submittedAt: string;
-  answers: Record<string, TuttiFruttiAnswerRow>; // round_section_id -> Answer
-  totalRoundScore: number;
+  answers: Record<
+    string,
+    { answerText: string; score: TuttiFruttiScore }
+  >;
 }
 
 export interface TuttiFruttiDisplayState {
   competitionId: string;
   match: TuttiFruttiMatchRow | null;
   round: TuttiFruttiRoundRow | null;
-  sections: TuttiFruttiRoundSectionRow[];
-  groups: TuttiFruttiMatchGroupRow[];
-  submissions: Array<{
-    groupId: string;
-    groupName: string;
-    groupColor: string;
-    finishOrder: number;
-    submittedAt: string;
-  }>;
-  scoresByGroup: Record<string, { roundScore: number; matchScore: number }>;
+  sections: TuttiFruttiRoundSectionInfo[];
+  groups: TuttiFruttiMatchGroupInfo[];
+  submissions: TuttiFruttiDisplaySubmission[];
   serverNow: string;
-  multiplier: number; // 2^finish_count
+}
+
+export interface TuttiFruttiPlayerAnswerInfo {
+  answerText: string;
+  score: TuttiFruttiScore;
 }
 
 export interface TuttiFruttiPlayerState {
   isValid: boolean;
   error?: string;
-  token: string;
-  deviceId: string;
-  isClaimedByThisDevice: boolean;
-  group: {
+  token?: string;
+  deviceId?: string;
+  isClaimedByThisDevice?: boolean;
+  group?: {
     id: string;
     name: string;
     color: string;
   } | null;
-  match: {
+  match?: {
     id: string;
+    name: string;
     status: TuttiFruttiMatchStatus;
   } | null;
-  round: {
+  round?: {
     id: string;
     roundNumber: number;
     letter: string;
@@ -173,17 +237,23 @@ export interface TuttiFruttiPlayerState {
     finishCount: number;
     multiplier: number;
   } | null;
-  sections: Array<{
+  sections?: Array<{
     id: string;
     name: string;
     displayOrder: number;
   }>;
-  mySubmission: {
+  mySubmission?: {
     id: string;
     finishOrder: number;
     submittedAt: string;
-    answers: Record<string, { text: string; score: number }>;
+    answers: Record<string, TuttiFruttiPlayerAnswerInfo>;
     totalScore: number;
   } | null;
-  serverNow: string;
+  serverNow?: string;
+}
+
+export interface TuttiFruttiActionResult<T = Record<string, unknown>> {
+  success: boolean;
+  error?: string;
+  data?: T;
 }

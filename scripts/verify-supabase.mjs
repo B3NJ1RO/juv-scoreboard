@@ -233,6 +233,74 @@ async function main() {
     }
   }
 
+  // 4d. Tutti Frutti: verificación de migraciones 008 y 009 con clave anónima
+  const tuttiFruttiChecks = [];
+
+  const {
+    data: tuttiDisplayState,
+    error: tuttiDisplayError,
+  } = await supabase.rpc('get_tutti_frutti_display_state', {
+    p_competition_id: competition.id,
+  });
+  tuttiFruttiChecks.push([
+    'RPC get_tutti_frutti_display_state responde (Tutti Frutti)',
+    !tuttiDisplayError &&
+      tuttiDisplayState !== null &&
+      typeof tuttiDisplayState === 'object' &&
+      Boolean(tuttiDisplayState.serverNow),
+    tuttiDisplayError?.message,
+  ]);
+
+  const { error: tuttiSectionsReadError } = await supabase
+    .from('tutti_frutti_sections')
+    .select('id')
+    .limit(1);
+  tuttiFruttiChecks.push([
+    'RLS/GRANT bloquea lectura anónima de tutti_frutti_sections',
+    tuttiSectionsReadError?.code === '42501',
+    tuttiSectionsReadError
+      ? `rechazado (${tuttiSectionsReadError.code ?? 'sin código'})`
+      : 'PELIGRO: accesible por anon',
+  ]);
+
+  const { error: tuttiAdminError } = await supabase.rpc(
+    'admin_get_tutti_frutti_state',
+    { p_competition_id: competition.id }
+  );
+  tuttiFruttiChecks.push([
+    'RPC admin_get_tutti_frutti_state bloqueada para anon',
+    Boolean(tuttiAdminError) && tuttiAdminError?.code !== 'PGRST202',
+    tuttiAdminError?.code === 'PGRST202'
+      ? 'función inexistente (migración 009 pendiente)'
+      : tuttiAdminError
+        ? `rechazado (${tuttiAdminError.code ?? 'sin código'})`
+        : 'PELIGRO: ejecutada por anon',
+  ]);
+
+  const { error: clearHistoryError } = await supabase.rpc(
+    'admin_clear_score_movements',
+    { p_competition_id: competition.id }
+  );
+  tuttiFruttiChecks.push([
+    'RPC admin_clear_score_movements bloqueada para anon (solo Superadmin)',
+    Boolean(clearHistoryError) && clearHistoryError?.code !== 'PGRST202',
+    clearHistoryError?.code === 'PGRST202'
+      ? 'función inexistente (migración 008 pendiente)'
+      : clearHistoryError
+        ? `rechazado (${clearHistoryError.code ?? 'sin código'})`
+        : 'PELIGRO: ejecutada por anon',
+  ]);
+
+  for (const [name, ok, detail] of tuttiFruttiChecks) {
+    if (ok) {
+      console.log(`[OK]   ${name}${detail ? ` - ${detail}` : ''}`);
+    } else {
+      console.log(
+        `[WARN] ${name} no verificada${detail ? ` - ${detail}` : ''}. Aplica supabase/migrations/20261219000008_clear_score_movements.sql y supabase/migrations/20261220000009_tutti_frutti_module.sql.`
+      );
+    }
+  }
+
   if (!existsSync(new URL('../supabase/functions/admin-manage-users/index.ts', import.meta.url))) {
     console.log(
       '[WARN] Falta la Edge Function admin-manage-users en el repositorio.'

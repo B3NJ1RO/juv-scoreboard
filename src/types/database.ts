@@ -4,6 +4,14 @@ import type { ScoreOperationType } from './score';
 export type { ScoreOperationType };
 export type { UserRole };
 
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
 export type CompetitionStatus = 'draft' | 'active' | 'paused' | 'finished';
 
 export type DisplayScene = 'scoreboard' | 'ceremony' | 'tutti_frutti';
@@ -451,6 +459,110 @@ export type Database = {
           p_competition_id: string;
         };
         Returns: number;
+      };
+      // --- Tutti Frutti (migración 009) ---
+      admin_get_tutti_frutti_state: {
+        Args: {
+          p_competition_id: string;
+        };
+        Returns: Json;
+      };
+      get_tutti_frutti_display_state: {
+        Args: {
+          p_competition_id: string;
+        };
+        Returns: Json;
+      };
+      claim_tutti_frutti_token: {
+        Args: {
+          p_token: string;
+          p_device_id: string;
+        };
+        Returns: Json;
+      };
+      get_tutti_frutti_player_state: {
+        Args: {
+          p_token: string;
+          p_device_id: string;
+        };
+        Returns: Json;
+      };
+      submit_tutti_frutti_answers: {
+        Args: {
+          p_token: string;
+          p_device_id: string;
+          p_answers: Json;
+        };
+        Returns: Json;
+      };
+      admin_manage_tutti_frutti_sections: {
+        Args: {
+          p_competition_id: string;
+          p_action: string;
+          p_section_id?: string | null;
+          p_name?: string | null;
+          p_display_order?: number | null;
+          p_is_active?: boolean | null;
+        };
+        Returns: Json;
+      };
+      admin_ensure_tutti_frutti_tokens: {
+        Args: {
+          p_competition_id: string;
+        };
+        Returns: Json;
+      };
+      admin_start_tutti_frutti_match: {
+        Args: {
+          p_competition_id: string;
+          p_name: string;
+        };
+        Returns: Json;
+      };
+      admin_start_tutti_frutti_round: {
+        Args: {
+          p_match_id: string;
+        };
+        Returns: Json;
+      };
+      admin_lock_tutti_frutti_round: {
+        Args: {
+          p_round_id: string;
+          p_letter: string;
+        };
+        Returns: Json;
+      };
+      admin_finish_tutti_frutti_round: {
+        Args: {
+          p_round_id: string;
+        };
+        Returns: Json;
+      };
+      admin_score_tutti_frutti_answer: {
+        Args: {
+          p_answer_id: string;
+          p_score: number;
+        };
+        Returns: Json;
+      };
+      admin_publish_tutti_frutti_round: {
+        Args: {
+          p_round_id: string;
+        };
+        Returns: Json;
+      };
+      admin_finish_tutti_frutti_match: {
+        Args: {
+          p_match_id: string;
+        };
+        Returns: Json;
+      };
+      admin_set_tutti_frutti_scene: {
+        Args: {
+          p_competition_id: string;
+          p_scene: DisplayScene;
+        };
+        Returns: Json;
       };
     };
     Enums: {

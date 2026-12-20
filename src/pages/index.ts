@@ -9,4 +9,7 @@ export * from './admin/AdminCeremonyPage';
 export * from './admin/AdminControlPage';
 export * from './admin/AdminUsersPage';
 export * from './admin/AdminAccessPage';
+export * from './admin/AdminTuttiFruttiPage';
+export * from './admin/AdminTuttiFruttiQrPage';
+export * from './public/TuttiFruttiPlayPage';
 export * from './display/ScoreboardDisplayPage';

@@ -257,8 +257,17 @@ export function subscribeDemoDisplayState(listener: () => void): () => void {
   };
 }
 
-export const DEMO_TUTTI_FRUTTI_STORAGE_KEY = 'juv-scoreboard:demo-tutti-frutti-v1';
+export const DEMO_TUTTI_FRUTTI_STORAGE_KEY = 'juv-scoreboard:demo-tutti-frutti-v2';
 export const DEMO_TUTTI_FRUTTI_UPDATED_EVENT = 'juv-scoreboard:demo-tutti-frutti-updated';
+
+export interface DemoTuttiFruttiMatchGroup {
+  id: string;
+  match_id: string;
+  group_id: string;
+  group_name: string;
+  group_color: string;
+  group_order: number;
+}
 
 export interface DemoTuttiFruttiStore {
   sections: Array<{
@@ -287,6 +296,7 @@ export interface DemoTuttiFruttiStore {
     created_at: string;
     finished_at: string | null;
   }>;
+  matchGroups: DemoTuttiFruttiMatchGroup[];
   rounds: Array<{
     id: string;
     match_id: string;
@@ -350,11 +360,11 @@ export function getDefaultDemoTuttiFruttiStore(): DemoTuttiFruttiStore {
     created_at: DEMO_TIMESTAMP,
   }));
 
-  const tokens = MOCK_GROUPS.map((g, index) => ({
-    id: `demo-token-${g.id}`,
+  const tokens = DEFAULT_DEMO_GROUPS.map((g, index) => ({
+    id: `demo-token-${index + 1}`,
     competition_id: DEMO_COMPETITION_ID,
     group_id: g.id,
-    token: `demo-token-group-${index + 1}-secret-hash-fixed`,
+    token: `demo-tutti-token-group-${index + 1}-fixed-secret-0001`,
     claimed_device_id: null,
     claimed_at: null,
     created_at: DEMO_TIMESTAMP,
@@ -364,6 +374,7 @@ export function getDefaultDemoTuttiFruttiStore(): DemoTuttiFruttiStore {
     sections,
     tokens,
     matches: [],
+    matchGroups: [],
     rounds: [],
     roundSections: [],
     submissions: [],
@@ -386,6 +397,7 @@ export function readDemoTuttiFruttiStore(): DemoTuttiFruttiStore {
       sections: parsed.sections ?? defaultStore.sections,
       tokens: parsed.tokens ?? defaultStore.tokens,
       matches: parsed.matches ?? defaultStore.matches,
+      matchGroups: parsed.matchGroups ?? defaultStore.matchGroups,
       rounds: parsed.rounds ?? defaultStore.rounds,
       roundSections: parsed.roundSections ?? defaultStore.roundSections,
       submissions: parsed.submissions ?? defaultStore.submissions,

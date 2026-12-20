@@ -189,6 +189,7 @@ export function resolveActiveScene(
   hasCeremonyPublication: boolean
 ): DisplayScene {
   if (!state) return 'scoreboard';
+  if (state.scene === 'tutti_frutti') return 'tutti_frutti';
   if (state.scene === 'ceremony' && hasCeremonyPublication) return 'ceremony';
   return 'scoreboard';
 }

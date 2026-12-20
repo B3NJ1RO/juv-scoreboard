@@ -34,6 +34,7 @@ export function calculateTuttiRanking(
 
   for (let i = 0; i < sorted.length; i++) {
     const item = sorted[i];
+    if (!item) continue;
     const currentVal = sortBy === 'round' ? item.roundScore : item.matchScore;
 
     if (i > 0 && prevVal !== null && currentVal !== prevVal) {

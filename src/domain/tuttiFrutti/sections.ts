@@ -32,8 +32,8 @@ export function selectRandomSections<T>(
   const pool = [...availableSections] as T[];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    const temp = pool[i];
-    pool[i] = pool[j];
+    const temp = pool[i] as T;
+    pool[i] = pool[j] as T;
     pool[j] = temp;
   }
 

@@ -7,3 +7,6 @@ export * from './useAdminCeremony';
 export * from './useDisplayControl';
 export * from './useCeremonyScoreboard';
 export * from './useScoreboard';
+export * from './useTuttiFruttiAdmin';
+export * from './useTuttiFruttiPlayer';
+export * from './useTuttiFruttiDisplay';

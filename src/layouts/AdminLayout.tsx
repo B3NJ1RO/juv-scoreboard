@@ -26,6 +26,12 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/admin/settings', label: 'Configuración de Grupos', icon: '⚙️' },
   { to: '/admin/ceremony', label: 'Resultados & Ceremonia', icon: '🏆' },
   {
+    to: '/admin/tutti-frutti',
+    label: 'Tutti Frutti',
+    icon: '🎉',
+    roles: ['Admin', 'Helper', 'Superadmin'],
+  },
+  {
     to: '/admin/users',
     label: 'Usuarios y Roles',
     icon: '👥',
