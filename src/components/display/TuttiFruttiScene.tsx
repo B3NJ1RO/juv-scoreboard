@@ -376,7 +376,8 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
               x{timer.multiplier}
             </span>
             <span className="text-[clamp(0.55rem,0.78vw,0.78rem)] font-semibold text-muted">
-              {round.finish_count} envío(s) · tiempo ÷2 por envío
+              {round.finish_count} envío(s) · cada envío acelera x2 el
+              temporizador
             </span>
           </div>
         </div>

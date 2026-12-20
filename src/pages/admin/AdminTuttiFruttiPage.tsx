@@ -1200,8 +1200,8 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                             x{timer.multiplier}
                           </Badge>
                           <p className="mt-1 text-[11px] text-muted">
-                            {round.finish_count} envío(s) · cada envío divide el
-                            tiempo entre 2
+                            {round.finish_count} envío(s) · cada envío duplica
+                            la velocidad del temporizador
                           </p>
                         </div>
                       </div>

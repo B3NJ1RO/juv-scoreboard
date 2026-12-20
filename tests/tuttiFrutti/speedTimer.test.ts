@@ -15,10 +15,15 @@ describe('Tutti Frutti - contador y aceleración', () => {
     expect(calculateTuttiMultiplier(4)).toBe(16);
   });
 
-  it('divide exactamente entre 2 el tiempo restante al recibir un envío', () => {
+  it('calcula la proyección de ends_at al duplicar velocidad sin cambiar el restante efectivo', () => {
     const now = Date.parse('2026-12-20T12:00:00.000Z');
     const currentEndsAt = now + 100_000;
-    expect(calculateAcceleratedEndsAt(currentEndsAt, now)).toBe(now + 50_000);
+    const projectedEndsAt = calculateAcceleratedEndsAt(currentEndsAt, now);
+    expect(projectedEndsAt).toBe(now + 50_000);
+    // Antes: (100 s) * x1 = 100 s. Después: (50 s) * x2 = 100 s.
+    expect((currentEndsAt - now) * 1).toBe(
+      (projectedEndsAt - now) * 2
+    );
   });
 
   it('no extiende el tiempo si ya expiró', () => {
@@ -38,9 +43,11 @@ describe('Tutti Frutti - contador y aceleración', () => {
       formattedTime: '00:35',
     });
 
-    const accelerated = resolveTuttiTimer(endsAt, 2, 0, clientNow);
+    // Con x4 el restante efectivo se escala x4 respecto del vencimiento de
+    // pared, sin saltos al momento de recibir el envío.
+    const accelerated = resolveTuttiTimer(endsAt, 2, 0, clientNow, 120);
     expect(accelerated.multiplier).toBe(4);
-    expect(accelerated.remainingSeconds).toBe(35);
+    expect(accelerated.remainingSeconds).toBe(120);
 
     const expired = resolveTuttiTimer(endsAt, 0, 0, clientNow + 40_000);
     expect(expired.isExpired).toBe(true);
@@ -50,6 +57,71 @@ describe('Tutti Frutti - contador y aceleración', () => {
     const noTimer = resolveTuttiTimer(null, 0, 0, clientNow);
     expect(noTimer.isExpired).toBe(true);
     expect(noTimer.formattedTime).toBe('00:00');
+  });
+
+  it('mantiene continuo el contador al recibir envíos y acelera su avance', () => {
+    const start = Date.parse('2026-12-20T12:00:00.000Z');
+    const baseEndsAt = start + 120_000;
+
+    const beforeFirstSubmit = resolveTuttiTimer(
+      new Date(baseEndsAt).toISOString(),
+      0,
+      0,
+      start + 20_000,
+      120
+    );
+    expect(beforeFirstSubmit.remainingSeconds).toBe(100);
+
+    // Primer envío en t=20 s: ends_at se proyecta a la mitad (t+50 s) y el
+    // multiplicador pasa a x2. El contador sigue en 100 s, no baja a 50 s.
+    const afterFirstSubmitEndsAt = calculateAcceleratedEndsAt(
+      baseEndsAt,
+      start + 20_000
+    );
+    const afterFirstSubmit = resolveTuttiTimer(
+      new Date(afterFirstSubmitEndsAt).toISOString(),
+      1,
+      0,
+      start + 20_000,
+      120
+    );
+    expect(afterFirstSubmit.remainingSeconds).toBe(100);
+    expect(afterFirstSubmit.multiplier).toBe(2);
+
+    // 10 s reales después el contador bajó 20 s (avanza al doble).
+    const tenSecondsLater = resolveTuttiTimer(
+      new Date(afterFirstSubmitEndsAt).toISOString(),
+      1,
+      0,
+      start + 30_000,
+      120
+    );
+    expect(tenSecondsLater.remainingSeconds).toBe(80);
+
+    // Segundo envío en t=30 s: nuevo ends_at a la mitad y multiplicador x4.
+    // El contador se mantiene en 80 s y luego avanza al cuádruple.
+    const afterSecondSubmitEndsAt = calculateAcceleratedEndsAt(
+      afterFirstSubmitEndsAt,
+      start + 30_000
+    );
+    const afterSecondSubmit = resolveTuttiTimer(
+      new Date(afterSecondSubmitEndsAt).toISOString(),
+      2,
+      0,
+      start + 30_000,
+      120
+    );
+    expect(afterSecondSubmit.remainingSeconds).toBe(80);
+    expect(afterSecondSubmit.multiplier).toBe(4);
+
+    const fiveSecondsLater = resolveTuttiTimer(
+      new Date(afterSecondSubmitEndsAt).toISOString(),
+      2,
+      0,
+      start + 35_000,
+      120
+    );
+    expect(fiveSecondsLater.remainingSeconds).toBe(60);
   });
 
   it('ajusta el tiempo con el desfase de reloj del servidor', () => {

@@ -62,7 +62,11 @@ export function calculateTuttiMultiplier(finishCount: number): number {
 }
 
 /**
- * Al recibir un envío, el tiempo restante se divide exactamente entre 2.
+ * Proyecta el nuevo `ends_at` de pared al duplicar la velocidad tras un envío.
+ * El tiempo restante efectivo no cambia: `(ends_at - ahora) * multiplicador`
+ * se conserva al mismo instante porque el multiplicador también se duplica.
+ * El cliente escala el tiempo restante por `multiplier`, de modo que el
+ * contador mantiene su valor y solo avanza más rápido (x2, x4, x8…).
  */
 export function calculateAcceleratedEndsAt(
   currentEndsAtMs: number,
@@ -101,8 +105,12 @@ export function resolveTuttiTimer(
   }
 
   const effectiveServerNowMs = clientNowMs + clockOffsetMs;
-  const diffMs = endsAtMs - effectiveServerNowMs;
-  let remainingSeconds = Math.max(0, Math.ceil(diffMs / 1000));
+  // `ends_at` es el vencimiento de pared a la velocidad actual. Para mostrar
+  // el tiempo restante efectivo se escala por el multiplicador: así cada
+  // envío duplica la velocidad sin reducir de golpe el contador visible.
+  const rawRemainingMs = Math.max(0, endsAtMs - effectiveServerNowMs);
+  const effectiveRemainingMs = rawRemainingMs * multiplier;
+  let remainingSeconds = Math.max(0, Math.ceil(effectiveRemainingMs / 1000));
   if (
     typeof maxRemainingSeconds === 'number' &&
     Number.isFinite(maxRemainingSeconds)

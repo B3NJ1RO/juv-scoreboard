@@ -403,8 +403,8 @@ export const TuttiFruttiPlayPage: React.FC = () => {
                         Velocidad x{timer.multiplier}
                       </Badge>
                       <span className="text-[11px] text-muted">
-                        {round.finishCount} envío(s); cada envío reduce el
-                        tiempo a la mitad
+                        {round.finishCount} envío(s); cada envío duplica la
+                        velocidad del temporizador
                       </span>
                     </div>
                   </div>

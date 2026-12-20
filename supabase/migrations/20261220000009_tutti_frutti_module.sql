@@ -11,8 +11,10 @@
 --   5. "Comenzar ronda" inicia la cuenta regresiva 3-2-1: pasa a 'playing' con
 --      starts_at = now() + 3 s y ends_at = starts_at + 120 s. Los campos de
 --      respuesta permanecen bloqueados hasta que termina la cuenta regresiva.
---   6. Cada envío de un grupo incrementa finish_count y reduce a la mitad el
---      tiempo restante (aceleración x2, x4, x8...).
+--   6. Cada envío de un grupo incrementa finish_count y acelera el temporizador
+--      (x2, x4, x8…): recalcula ends_at de pared a la mitad, de modo que el
+--      tiempo restante efectivo (escalado por el multiplicador) no salta y
+--      solo avanza más rápido.
 --   7. "Finalizar ronda" pasa a 'review': el operador puntúa cada respuesta con
 --      0, +50 o +100. La proyección muestra el avance en vivo.
 --   8. "Publicar resultados de ronda" pasa a 'results' y muestra el podio.
