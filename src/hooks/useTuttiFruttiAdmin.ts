@@ -35,6 +35,10 @@ export interface TuttiFruttiAdminHookState {
   startRound: () => Promise<TuttiFruttiActionResult>;
   lockRound: (letter: string) => Promise<TuttiFruttiActionResult>;
   beginRound: (roundId?: string) => Promise<TuttiFruttiActionResult>;
+  setReviewGroup: (
+    groupId: string,
+    roundId?: string
+  ) => Promise<TuttiFruttiActionResult>;
   finishRound: (roundId?: string) => Promise<TuttiFruttiActionResult>;
   scoreAnswer: (
     answerId: string,
@@ -363,6 +367,21 @@ export function useTuttiFruttiAdmin(): TuttiFruttiAdminHookState {
     [execute]
   );
 
+  const setReviewGroup = useCallback(
+    (groupId: string, roundId?: string) =>
+      execute('round:review-group', () => {
+        const target = roundId ?? adminStateRef.current?.round?.id;
+        if (!target) {
+          return Promise.resolve({
+            success: false,
+            error: 'No hay una ronda en revisión.',
+          });
+        }
+        return tuttiFruttiService.setReviewGroup(target, groupId);
+      }),
+    [execute]
+  );
+
   const finishRound = useCallback(
     (roundId?: string) =>
       execute('round:finish', () => {
@@ -448,6 +467,7 @@ export function useTuttiFruttiAdmin(): TuttiFruttiAdminHookState {
     startRound,
     lockRound,
     beginRound,
+    setReviewGroup,
     finishRound,
     scoreAnswer,
     publishRound,

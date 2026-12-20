@@ -71,6 +71,7 @@ export const AdminTuttiFruttiPage: React.FC = () => {
     startRound,
     lockRound,
     beginRound,
+    setReviewGroup,
     finishRound,
     scoreAnswer,
     publishRound,
@@ -163,8 +164,8 @@ export const AdminTuttiFruttiPage: React.FC = () => {
     : -1;
 
   useEffect(() => {
-    setSelectedReviewGroupId(null);
-  }, [round?.id, round?.status]);
+    setSelectedReviewGroupId(round?.review_group_id ?? null);
+  }, [round?.id, round?.status, round?.review_group_id]);
 
   const activeSectionsCount = useMemo(
     () => sections.filter((section) => section.is_active).length,
@@ -288,6 +289,21 @@ export const AdminTuttiFruttiPage: React.FC = () => {
     }
   };
 
+  const handleSelectReviewGroup = async (groupId: string) => {
+    if (!round) return;
+    setSelectedReviewGroupId(groupId);
+    if (round.review_group_id === groupId) return;
+    const result = await setReviewGroup(groupId, round.id);
+    if (!result.success) {
+      setSelectedReviewGroupId(round.review_group_id ?? null);
+      showFeedback(
+        'error',
+        result.error ??
+          'No se pudo sincronizar el grupo con la pantalla /display.'
+      );
+    }
+  };
+
   const handleNavigateReviewGroup = (delta: number) => {
     if (reviewSlides.length === 0) return;
     const currentIndex = selectedReviewIndex >= 0 ? selectedReviewIndex : 0;
@@ -297,7 +313,7 @@ export const AdminTuttiFruttiPage: React.FC = () => {
       delta
     );
     const nextSlide = reviewSlides[nextIndex];
-    if (nextSlide) setSelectedReviewGroupId(nextSlide.groupId);
+    if (nextSlide) void handleSelectReviewGroup(nextSlide.groupId);
   };
 
   const handleStartRound = async () => {
@@ -1272,7 +1288,9 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                       Recorre uno por uno todos los grupos de la partida y
                       puntúa cada respuesta con 0, +50 o +100. No hay validación
                       automática; la advertencia por letra inicial es solo
-                      visual.
+                      visual. La pantalla <span className="font-mono font-bold text-ink">/display</span>{' '}
+                      mostrará el mismo grupo y sus respuestas que selecciones
+                      aquí.
                     </p>
                   </div>
 
@@ -1328,7 +1346,7 @@ export const AdminTuttiFruttiPage: React.FC = () => {
                                 role="tab"
                                 aria-selected={active}
                                 onClick={() =>
-                                  setSelectedReviewGroupId(slide.groupId)
+                                  void handleSelectReviewGroup(slide.groupId)
                                 }
                                 className={`flex min-h-11 items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-semibold transition-colors ${
                                   active

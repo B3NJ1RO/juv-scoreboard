@@ -291,6 +291,23 @@ async function main() {
         : 'PELIGRO: ejecutada por anon',
   ]);
 
+  const { error: tuttiReviewGroupError } = await supabase.rpc(
+    'admin_set_tutti_frutti_review_group',
+    {
+      p_round_id: '00000000-0000-0000-0000-000000000000',
+      p_group_id: '00000000-0000-0000-0000-000000000000',
+    }
+  );
+  tuttiFruttiChecks.push([
+    'RPC admin_set_tutti_frutti_review_group bloqueada para anon',
+    Boolean(tuttiReviewGroupError) && tuttiReviewGroupError?.code !== 'PGRST202',
+    tuttiReviewGroupError?.code === 'PGRST202'
+      ? 'función inexistente (migración 009 pendiente)'
+      : tuttiReviewGroupError
+        ? `rechazado (${tuttiReviewGroupError.code ?? 'sin código'})`
+        : 'PELIGRO: ejecutada por anon',
+  ]);
+
   const { error: clearHistoryError } = await supabase.rpc(
     'admin_clear_score_movements',
     { p_competition_id: competition.id }

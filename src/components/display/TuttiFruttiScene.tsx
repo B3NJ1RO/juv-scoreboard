@@ -5,7 +5,7 @@ import {
   buildGroupAnswerSlides,
   calculateTuttiRanking,
   getRandomLetter,
-  getWrappedCarouselIndex,
+  resolveActiveAnswerSlideIndex,
   resolveTuttiCountdown,
   resolveTuttiTimer,
 } from '@/domain/tuttiFrutti';
@@ -54,29 +54,15 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
     () => buildGroupAnswerSlides(groups, sections, submissions),
     [groups, sections, submissions]
   );
-  const [answerSlideIndex, setAnswerSlideIndex] = useState(0);
+  const roundScores = useMemo(
+    () => state?.roundScores ?? [],
+    [state?.roundScores]
+  );
+  const activeAnswerSlideIndex = resolveActiveAnswerSlideIndex(
+    answerSlides,
+    round?.review_group_id ?? null
+  );
   const isLetterPhase = round?.status === 'letter';
-  const isAnswerShowcasePhase =
-    round?.status === 'review' || round?.status === 'results';
-
-  useEffect(() => {
-    setAnswerSlideIndex(0);
-  }, [round?.id, round?.status]);
-
-  useEffect(() => {
-    if (!isAnswerShowcasePhase || answerSlides.length <= 1) return;
-    const timeout = window.setTimeout(() => {
-      setAnswerSlideIndex((current) =>
-        getWrappedCarouselIndex(current, answerSlides.length, 1)
-      );
-    }, 12_000);
-    return () => window.clearTimeout(timeout);
-  }, [
-    answerSlideIndex,
-    answerSlides.length,
-    isAnswerShowcasePhase,
-    round?.id,
-  ]);
 
   useEffect(() => {
     if (!isLetterPhase) return;
@@ -147,6 +133,30 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
     });
     return calculateTuttiRanking(rows, 'round');
   }, [groups, submissionsByGroup]);
+
+  const matchTotalByGroup = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const group of groups) totals.set(group.groupId, 0);
+    for (const row of roundScores) {
+      totals.set(row.groupId, (totals.get(row.groupId) ?? 0) + row.roundScore);
+    }
+    return totals;
+  }, [groups, roundScores]);
+
+  const matchRankings = useMemo(() => {
+    const rows = groups.map((group) => {
+      const submission = submissionsByGroup.get(group.groupId);
+      const roundScore = submission?.totalScore ?? 0;
+      return {
+        groupId: group.groupId,
+        groupName: group.groupName,
+        groupColor: group.groupColor,
+        roundScore,
+        matchScore: matchTotalByGroup.get(group.groupId) ?? 0,
+      };
+    });
+    return calculateTuttiRanking(rows, 'match');
+  }, [groups, matchTotalByGroup, submissionsByGroup]);
 
   if (!state) {
     if (isLoading || !error) {
@@ -472,19 +482,13 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
 
   if (round.status === 'review' || round.status === 'results') {
     const isResults = round.status === 'results';
-    const activeIndex =
-      answerSlides.length > 0 ? answerSlideIndex % answerSlides.length : 0;
+    const activeIndex = activeAnswerSlideIndex;
     const activeSlide = answerSlides[activeIndex] ?? null;
-    const goToAnswerSlide = (delta: number) => {
-      if (answerSlides.length <= 1) return;
-      setAnswerSlideIndex((current) =>
-        getWrappedCarouselIndex(
-          current % answerSlides.length,
-          answerSlides.length,
-          delta
-        )
-      );
-    };
+    const activeRoundScore = activeSlide?.totalScore ?? 0;
+    const activeMatchTotal = activeSlide
+      ? (matchTotalByGroup.get(activeSlide.groupId) ?? 0)
+      : 0;
+    const displayRankings = isResults ? matchRankings : roundRankings;
 
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-[clamp(0.45rem,1vh,0.9rem)] overflow-y-auto pr-1">
@@ -538,37 +542,21 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
                   </p>
                   <p className="text-[clamp(0.55rem,0.78vw,0.78rem)] font-semibold text-muted">
                     {activeSlide?.hasSubmission
-                      ? `Envío #${activeSlide.finishOrder} · ${activeSlide.totalScore} pts`
+                      ? isResults
+                        ? `Envío #${activeSlide.finishOrder} · Ronda +${activeRoundScore} pts · Total ${activeMatchTotal} pts`
+                        : `Envío #${activeSlide.finishOrder} · Ronda ${activeRoundScore} pts`
                       : 'Sin envío en esta ronda'}
-                    {answerSlides.length > 1
-                      ? ' · las respuestas rotan cada 12 s'
-                      : ''}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[clamp(0.58rem,0.82vw,0.82rem)] font-black text-muted">
-                  {answerSlides.length > 0 ? activeIndex + 1 : 0} /{' '}
+                <span className="rounded-full border border-line bg-surface-2 px-2.5 py-1 font-mono text-[clamp(0.56rem,0.78vw,0.78rem)] font-black text-muted">
+                  Grupo {answerSlides.length > 0 ? activeIndex + 1 : 0} /{' '}
                   {answerSlides.length}
                 </span>
-                <button
-                  type="button"
-                  disabled={answerSlides.length <= 1}
-                  onClick={() => goToAnswerSlide(-1)}
-                  aria-label="Grupo anterior"
-                  className="flex h-[clamp(1.9rem,3.4vh,2.5rem)] w-[clamp(1.9rem,3.4vh,2.5rem)] items-center justify-center rounded-lg border border-line bg-surface-2 text-[clamp(0.7rem,1vw,1rem)] font-black text-ink transition-colors hover:border-arena/50 disabled:opacity-40"
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  disabled={answerSlides.length <= 1}
-                  onClick={() => goToAnswerSlide(1)}
-                  aria-label="Siguiente grupo"
-                  className="flex h-[clamp(1.9rem,3.4vh,2.5rem)] w-[clamp(1.9rem,3.4vh,2.5rem)] items-center justify-center rounded-lg border border-line bg-surface-2 text-[clamp(0.7rem,1vw,1rem)] font-black text-ink transition-colors hover:border-arena/50 disabled:opacity-40"
-                >
-                  →
-                </button>
+                <span className="hidden rounded-full border border-azulgris/40 bg-azulgris/10 px-2.5 py-1 text-[clamp(0.52rem,0.72vw,0.72rem)] font-bold text-muted sm:inline">
+                  Seleccionado por el operador
+                </span>
               </div>
             </div>
 
@@ -626,16 +614,12 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
                 {answerSlides.map((slide, index) => {
                   const isActive = index === activeIndex;
                   return (
-                    <button
+                    <span
                       key={slide.groupId}
-                      type="button"
-                      onClick={() => setAnswerSlideIndex(index)}
-                      aria-label={`Ver respuestas de ${slide.groupName}`}
-                      aria-pressed={isActive}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-[clamp(0.4rem,0.7vw,0.65rem)] py-1 text-[clamp(0.5rem,0.72vw,0.74rem)] font-bold transition-colors ${
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-[clamp(0.4rem,0.7vw,0.65rem)] py-1 text-[clamp(0.5rem,0.72vw,0.74rem)] font-bold ${
                         isActive
                           ? 'border-arena bg-arena/15 text-ink'
-                          : 'border-line bg-bg/50 text-muted hover:border-arena/40'
+                          : 'border-line bg-bg/50 text-muted'
                       }`}
                     >
                       <span
@@ -647,7 +631,7 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
                         {slide.groupName}
                       </span>
                       <span>{slide.hasSubmission ? '✓' : '·'}</span>
-                    </button>
+                    </span>
                   );
                 })}
               </div>
@@ -657,15 +641,27 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
           <aside className="flex min-h-0 flex-col gap-2 rounded-2xl border border-line bg-surface/85 p-[clamp(0.6rem,1.1vw,1.1rem)]">
             <div>
               <p className="text-[clamp(0.55rem,0.78vw,0.78rem)] font-bold uppercase tracking-[0.25em] text-muted">
-                {isResults ? 'Resultados' : 'Puntuación en vivo'}
+                {isResults ? 'Acumulado Tutti Frutti' : 'Puntuación en vivo'}
               </p>
               <p className="text-[clamp(0.78rem,1.15vw,1.15rem)] font-black text-ink">
-                Ranking de la ronda
+                {isResults
+                  ? 'Puntos totales de la partida'
+                  : 'Puntos de esta ronda'}
+              </p>
+              <p className="text-[clamp(0.52rem,0.72vw,0.72rem)] font-semibold text-muted">
+                {isResults
+                  ? 'Suma acumulada de las rondas publicadas'
+                  : 'Puntos obtenidos en esta ronda'}
               </p>
             </div>
             <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto pr-0.5">
-              {roundRankings.map((row) => {
+              {displayRankings.map((row) => {
                 const hasSubmitted = submissionsByGroup.has(row.groupId);
+                const roundPoints =
+                  submissionsByGroup.get(row.groupId)?.totalScore ?? 0;
+                const shownPoints = isResults
+                  ? row.matchScore
+                  : row.roundScore;
                 const medal =
                   row.rank === 1
                     ? '🥇'
@@ -702,13 +698,17 @@ export const TuttiFruttiScene: React.FC<TuttiFruttiSceneProps> = ({
                           {row.groupName}
                         </p>
                         <p className="text-[clamp(0.5rem,0.7vw,0.72rem)] font-semibold text-muted">
-                          {hasSubmitted ? 'Con respuestas' : 'Sin envío'}
+                          {isResults
+                            ? `Ronda +${roundPoints} pts${hasSubmitted ? '' : ' · Sin envío'}`
+                            : hasSubmitted
+                              ? 'Con respuestas'
+                              : 'Sin envío'}
                           {row.isTied ? ' · Empate' : ''}
                         </p>
                       </div>
                     </div>
                     <span className="shrink-0 font-mono text-[clamp(0.95rem,1.9vw,1.85rem)] font-black leading-none text-arena">
-                      {row.roundScore}
+                      {shownPoints}
                       <span className="ml-1 text-[clamp(0.5rem,0.72vw,0.75rem)] font-bold text-muted">
                         pts
                       </span>

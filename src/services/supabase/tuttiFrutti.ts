@@ -146,6 +146,46 @@ function demoActiveMatch(
   return (matches[0] as TuttiFruttiMatchRow | undefined) ?? null;
 }
 
+function demoComputeRoundScores(
+  store: DemoTuttiFruttiStore,
+  matchId: string
+): TuttiFruttiRoundScoreInfo[] {
+  const matchGroupRows = store.matchGroups
+    .filter((row) => row.match_id === matchId)
+    .sort((a, b) => a.group_order - b.group_order);
+  const scoredRounds = store.rounds
+    .filter(
+      (item) =>
+        item.match_id === matchId &&
+        ['review', 'results', 'closed'].includes(item.status)
+    )
+    .sort((a, b) => a.round_number - b.round_number);
+  const submissionById = new Map(
+    store.submissions.map((submission) => [submission.id, submission])
+  );
+  const totals = new Map<string, number>();
+  for (const answer of store.answers) {
+    const submission = submissionById.get(answer.submission_id);
+    if (!submission) continue;
+    const key = `${submission.round_id}:${submission.group_id}`;
+    totals.set(key, (totals.get(key) ?? 0) + answer.score);
+  }
+
+  const rows: TuttiFruttiRoundScoreInfo[] = [];
+  for (const scoredRound of scoredRounds) {
+    for (const groupRow of matchGroupRows) {
+      rows.push({
+        roundId: scoredRound.id,
+        roundNumber: scoredRound.round_number,
+        letter: scoredRound.letter,
+        groupId: groupRow.group_id,
+        roundScore: totals.get(`${scoredRound.id}:${groupRow.group_id}`) ?? 0,
+      });
+    }
+  }
+  return rows;
+}
+
 function demoBuildAdminState(): TuttiFruttiAdminState {
   const store = readDemoTuttiFruttiStore();
   const allGroups = demoAllGroups();
@@ -230,45 +270,9 @@ function demoBuildAdminState(): TuttiFruttiAdminState {
         })
     : [];
 
-  const roundScores: TuttiFruttiRoundScoreInfo[] = [];
-  if (match) {
-    const matchGroupRows = store.matchGroups
-      .filter((row) => row.match_id === match.id)
-      .sort((a, b) => a.group_order - b.group_order);
-    const scoredRounds = store.rounds
-      .filter(
-        (item) =>
-          item.match_id === match.id &&
-          ['review', 'results', 'closed'].includes(item.status)
-      )
-      .sort((a, b) => a.round_number - b.round_number);
-
-    for (const scoredRound of scoredRounds) {
-      for (const groupRow of matchGroupRows) {
-        const total = store.answers.reduce((sum, answer) => {
-          if (answer.submission_id === '') return sum;
-          const submission = store.submissions.find(
-            (item) => item.id === answer.submission_id
-          );
-          if (
-            !submission ||
-            submission.round_id !== scoredRound.id ||
-            submission.group_id !== groupRow.group_id
-          ) {
-            return sum;
-          }
-          return sum + answer.score;
-        }, 0);
-        roundScores.push({
-          roundId: scoredRound.id,
-          roundNumber: scoredRound.round_number,
-          letter: scoredRound.letter,
-          groupId: groupRow.group_id,
-          roundScore: total,
-        });
-      }
-    }
-  }
+  const roundScores = match
+    ? demoComputeRoundScores(store, match.id)
+    : [];
 
   return {
     competitionId,
@@ -303,6 +307,7 @@ function demoBuildDisplayState(): TuttiFruttiDisplayState {
       sections: [],
       groups: [],
       submissions: [],
+      roundScores: [],
       serverNow: nowIso(),
     };
   }
@@ -362,6 +367,7 @@ function demoBuildDisplayState(): TuttiFruttiDisplayState {
     sections,
     groups,
     submissions,
+    roundScores: demoComputeRoundScores(store, match.id),
     serverNow: nowIso(),
   };
 }
@@ -779,6 +785,24 @@ export class TuttiFruttiService {
     return parseAction(data, error, 'No se pudo comenzar la ronda.');
   }
 
+  async setReviewGroup(
+    roundId: string,
+    groupId: string
+  ): Promise<TuttiFruttiActionResult> {
+    if (!isSupabaseConfigured()) {
+      return demoSetReviewGroup(roundId, groupId);
+    }
+    const { data, error } = await getSupabaseClient().rpc(
+      'admin_set_tutti_frutti_review_group',
+      { p_round_id: roundId, p_group_id: groupId }
+    );
+    return parseAction(
+      data,
+      error,
+      'No se pudo sincronizar el grupo con la pantalla.'
+    );
+  }
+
   async finishRound(roundId: string): Promise<TuttiFruttiActionResult> {
     if (!isSupabaseConfigured()) {
       return demoFinishRound(roundId);
@@ -1023,6 +1047,7 @@ function demoStartRound(
     starts_at: null,
     ends_at: null,
     finish_count: 0,
+    review_group_id: null,
     created_at: nowIso(),
   };
   store.rounds.push(round);
@@ -1080,6 +1105,7 @@ function demoLockRound(
   round.starts_at = null;
   round.ends_at = null;
   round.finish_count = 0;
+  round.review_group_id = null;
   writeDemoTuttiFruttiStore(store);
   return { success: true, data: { round: { ...round } } };
 }
@@ -1118,6 +1144,38 @@ function demoBeginRound(
   round.starts_at = new Date(startsAt).toISOString();
   round.ends_at = new Date(startsAt + 120_000).toISOString();
   round.finish_count = 0;
+  round.review_group_id = null;
+  writeDemoTuttiFruttiStore(store);
+  return { success: true, data: { round: { ...round } } };
+}
+
+function demoSetReviewGroup(
+  roundId: string,
+  groupId: string
+): TuttiFruttiActionResult<{ round: TuttiFruttiRoundRow }> {
+  const store = readDemoTuttiFruttiStore();
+  const round = store.rounds.find((item) => item.id === roundId);
+  if (!round) return { success: false, error: 'Ronda no encontrada.' };
+  const match = store.matches.find((item) => item.id === round.match_id);
+  if (!match || match.status !== 'active') {
+    return { success: false, error: 'La partida ya está finalizada.' };
+  }
+  if (round.status !== 'review' && round.status !== 'results') {
+    return {
+      success: false,
+      error: 'Selecciona un grupo durante la revisión o resultados de la ronda.',
+    };
+  }
+  const belongs = store.matchGroups.some(
+    (row) => row.match_id === round.match_id && row.group_id === groupId
+  );
+  if (!belongs) {
+    return {
+      success: false,
+      error: 'El grupo no pertenece a esta partida.',
+    };
+  }
+  round.review_group_id = groupId;
   writeDemoTuttiFruttiStore(store);
   return { success: true, data: { round: { ...round } } };
 }

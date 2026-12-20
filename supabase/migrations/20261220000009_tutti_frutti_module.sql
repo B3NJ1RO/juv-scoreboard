@@ -38,6 +38,7 @@ DROP FUNCTION IF EXISTS public.admin_ensure_tutti_frutti_tokens(UUID);
 DROP FUNCTION IF EXISTS public.admin_start_tutti_frutti_match(UUID, TEXT);
 DROP FUNCTION IF EXISTS public.admin_lock_tutti_frutti_round(UUID, TEXT);
 DROP FUNCTION IF EXISTS public.admin_begin_tutti_frutti_round(UUID);
+DROP FUNCTION IF EXISTS public.admin_set_tutti_frutti_review_group(UUID, UUID);
 DROP FUNCTION IF EXISTS public.admin_finish_tutti_frutti_round(UUID);
 DROP FUNCTION IF EXISTS public.admin_score_tutti_frutti_answer(UUID, INT);
 DROP FUNCTION IF EXISTS public.admin_publish_tutti_frutti_round(UUID);
@@ -133,6 +134,7 @@ CREATE TABLE IF NOT EXISTS public.tutti_frutti_rounds (
   starts_at TIMESTAMPTZ,
   ends_at TIMESTAMPTZ,
   finish_count INT NOT NULL DEFAULT 0 CHECK (finish_count >= 0),
+  review_group_id UUID REFERENCES public.groups(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
   UNIQUE (match_id, round_number)
 );
@@ -140,6 +142,8 @@ CREATE TABLE IF NOT EXISTS public.tutti_frutti_rounds (
 -- Actualización idempotente para bases donde la migración 009 ya existía.
 ALTER TABLE public.tutti_frutti_rounds
   ADD COLUMN IF NOT EXISTS starts_at TIMESTAMPTZ;
+ALTER TABLE public.tutti_frutti_rounds
+  ADD COLUMN IF NOT EXISTS review_group_id UUID REFERENCES public.groups(id) ON DELETE SET NULL;
 ALTER TABLE public.tutti_frutti_rounds
   DROP CONSTRAINT IF EXISTS tutti_frutti_rounds_status_check;
 ALTER TABLE public.tutti_frutti_rounds
@@ -422,6 +426,25 @@ BEGIN
       JOIN public.tutti_frutti_match_groups mg
         ON mg.match_id = v_match.id AND mg.group_id = s.group_id
       WHERE s.round_id = v_round.id
+    ), '[]'::jsonb),
+    'roundScores', COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'roundId', r.id,
+        'roundNumber', r.round_number,
+        'letter', r.letter,
+        'groupId', mg.group_id,
+        'roundScore', COALESCE(sc.total, 0)
+      ) ORDER BY r.round_number, mg.group_order)
+      FROM public.tutti_frutti_rounds r
+      JOIN public.tutti_frutti_match_groups mg ON mg.match_id = r.match_id
+      LEFT JOIN LATERAL (
+        SELECT SUM(a.score)::INT AS total
+        FROM public.tutti_frutti_submissions s
+        JOIN public.tutti_frutti_answers a ON a.submission_id = s.id
+        WHERE s.round_id = r.id AND s.group_id = mg.group_id
+      ) sc ON true
+      WHERE r.match_id = v_match.id
+        AND r.status IN ('review', 'results', 'closed')
     ), '[]'::jsonb),
     'serverNow', now()
   );
@@ -1103,7 +1126,8 @@ BEGIN
       started_at = NULL,
       starts_at = NULL,
       ends_at = NULL,
-      finish_count = 0
+      finish_count = 0,
+      review_group_id = NULL
   WHERE id = p_round_id
   RETURNING * INTO v_round;
 
@@ -1180,6 +1204,70 @@ BEGIN
     'success', true,
     'round', to_jsonb(v_round),
     'countdownSeconds', 3
+  );
+END;
+$$;
+
+-- 10.10c Seleccionar grupo para la pantalla /display durante revisión/resultados
+CREATE FUNCTION public.admin_set_tutti_frutti_review_group(
+  p_round_id UUID,
+  p_group_id UUID
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_uid UUID;
+  v_round public.tutti_frutti_rounds%ROWTYPE;
+  v_match public.tutti_frutti_matches%ROWTYPE;
+BEGIN
+  v_uid := public.require_active_operator(
+    ARRAY['Admin', 'Helper', 'Superadmin']::public.user_role[]
+  );
+
+  SELECT * INTO v_round
+  FROM public.tutti_frutti_rounds r
+  WHERE r.id = p_round_id
+  FOR UPDATE;
+
+  IF v_round.id IS NULL THEN
+    RETURN jsonb_build_object('success', false, 'error', 'Ronda no encontrada.');
+  END IF;
+
+  SELECT * INTO v_match
+  FROM public.tutti_frutti_matches m
+  WHERE m.id = v_round.match_id;
+
+  IF v_match.id IS NULL OR v_match.status <> 'active' THEN
+    RETURN jsonb_build_object('success', false, 'error', 'La partida ya está finalizada.');
+  END IF;
+
+  IF v_round.status NOT IN ('review', 'results') THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'Selecciona un grupo durante la revisión o resultados de la ronda.'
+    );
+  END IF;
+
+  IF p_group_id IS NULL OR NOT EXISTS (
+    SELECT 1
+    FROM public.tutti_frutti_match_groups mg
+    WHERE mg.match_id = v_round.match_id
+      AND mg.group_id = p_group_id
+  ) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'El grupo no pertenece a esta partida.');
+  END IF;
+
+  UPDATE public.tutti_frutti_rounds
+  SET review_group_id = p_group_id
+  WHERE id = p_round_id
+  RETURNING * INTO v_round;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'round', to_jsonb(v_round)
   );
 END;
 $$;
@@ -1447,6 +1535,9 @@ GRANT EXECUTE ON FUNCTION public.admin_lock_tutti_frutti_round(UUID, TEXT) TO au
 
 REVOKE ALL ON FUNCTION public.admin_begin_tutti_frutti_round(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_begin_tutti_frutti_round(UUID) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.admin_set_tutti_frutti_review_group(UUID, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_set_tutti_frutti_review_group(UUID, UUID) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.admin_finish_tutti_frutti_round(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_finish_tutti_frutti_round(UUID) TO authenticated;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGroupAnswerSlides,
   getWrappedCarouselIndex,
+  resolveActiveAnswerSlideIndex,
 } from '@/domain/tuttiFrutti';
 import type {
   TuttiFruttiMatchGroupInfo,
@@ -81,5 +82,32 @@ describe('getWrappedCarouselIndex', () => {
     expect(getWrappedCarouselIndex(2, 3, 1)).toBe(0);
     expect(getWrappedCarouselIndex(0, 3, -1)).toBe(2);
     expect(getWrappedCarouselIndex(0, 0, 1)).toBe(0);
+  });
+});
+
+describe('resolveActiveAnswerSlideIndex', () => {
+  const slides = [
+    { groupId: 'g1', hasSubmission: false },
+    { groupId: 'g2', hasSubmission: true },
+    { groupId: 'g3', hasSubmission: true },
+  ];
+
+  it('prioriza el grupo seleccionado por el operador', () => {
+    expect(resolveActiveAnswerSlideIndex(slides, 'g3')).toBe(2);
+  });
+
+  it('usa el primer envío o el primer grupo como respaldo', () => {
+    expect(resolveActiveAnswerSlideIndex(slides, null)).toBe(1);
+    expect(resolveActiveAnswerSlideIndex(slides, 'inexistente')).toBe(1);
+    expect(
+      resolveActiveAnswerSlideIndex(
+        [
+          { groupId: 'g1', hasSubmission: false },
+          { groupId: 'g2', hasSubmission: false },
+        ],
+        null
+      )
+    ).toBe(0);
+    expect(resolveActiveAnswerSlideIndex([], 'g1')).toBe(0);
   });
 });

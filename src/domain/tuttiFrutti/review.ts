@@ -103,3 +103,26 @@ export function getWrappedCarouselIndex(
   const normalized = ((currentIndex + delta) % count + count) % count;
   return Number.isFinite(normalized) ? normalized : 0;
 }
+
+/**
+ * Resuelve la diapositiva activa a partir de la selección persistida por el
+ * operador (`review_group_id`). Si aún no hay selección, usa el primer grupo
+ * con envío o el primero de la lista, igual que la pantalla del operador.
+ */
+export function resolveActiveAnswerSlideIndex(
+  slides: readonly Pick<
+    TuttiFruttiGroupAnswerSlide,
+    'groupId' | 'hasSubmission'
+  >[],
+  preferredGroupId: string | null | undefined
+): number {
+  if (slides.length === 0) return 0;
+  if (preferredGroupId) {
+    const preferredIndex = slides.findIndex(
+      (slide) => slide.groupId === preferredGroupId
+    );
+    if (preferredIndex >= 0) return preferredIndex;
+  }
+  const firstSubmitted = slides.findIndex((slide) => slide.hasSubmission);
+  return firstSubmitted >= 0 ? firstSubmitted : 0;
+}

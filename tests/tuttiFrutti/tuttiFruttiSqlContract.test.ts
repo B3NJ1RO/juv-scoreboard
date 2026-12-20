@@ -22,6 +22,7 @@ const RPC_NAMES = [
   'admin_start_tutti_frutti_round',
   'admin_lock_tutti_frutti_round',
   'admin_begin_tutti_frutti_round',
+  'admin_set_tutti_frutti_review_group',
   'admin_finish_tutti_frutti_round',
   'admin_score_tutti_frutti_answer',
   'admin_publish_tutti_frutti_round',
@@ -64,7 +65,7 @@ describe('Tutti Frutti - contrato SQL de migración 009', () => {
       migrationSql.match(
         /ARRAY\['Admin', 'Helper', 'Superadmin'\]::public\.user_role\[\]/g
       )?.length
-    ).toBeGreaterThanOrEqual(12);
+    ).toBeGreaterThanOrEqual(13);
     expect(migrationSql).toContain(
       "IF v_token.claimed_device_id IS NOT NULL\n     AND v_token.claimed_device_id <> p_device_id THEN"
     );
@@ -115,5 +116,33 @@ describe('Tutti Frutti - contrato SQL de migración 009', () => {
     );
     expect(migrationSql).toContain('La ronda aún no ha comenzado.');
     expect(schemaSql).toContain('FUNCTION public.admin_begin_tutti_frutti_round');
+  });
+
+  it('sincroniza el grupo revisado con /display y expone el acumulado de rondas', () => {
+    expect(migrationSql).toContain('review_group_id UUID REFERENCES public.groups(id)');
+    expect(migrationSql).toContain(
+      'FUNCTION public.admin_set_tutti_frutti_review_group('
+    );
+    expect(migrationSql).toContain(
+      'SET review_group_id = p_group_id'
+    );
+    expect(migrationSql).toContain(
+      "IF v_round.status NOT IN ('review', 'results') THEN"
+    );
+    expect(schemaSql).toContain(
+      'FUNCTION public.admin_set_tutti_frutti_review_group'
+    );
+    const displayStart = migrationSql.indexOf(
+      'CREATE FUNCTION public.get_tutti_frutti_display_state'
+    );
+    const displayEnd = migrationSql.indexOf(
+      '-- 10.3 Reclamar token',
+      displayStart
+    );
+    expect(displayStart).toBeGreaterThan(-1);
+    expect(displayEnd).toBeGreaterThan(displayStart);
+    const displayBody = migrationSql.slice(displayStart, displayEnd);
+    expect(displayBody).toContain("'roundScores'");
+    expect(displayBody).toContain("AND r.status IN ('review', 'results', 'closed')");
   });
 });

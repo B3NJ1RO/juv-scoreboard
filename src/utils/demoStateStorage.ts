@@ -308,6 +308,7 @@ export interface DemoTuttiFruttiStore {
     starts_at: string | null;
     ends_at: string | null;
     finish_count: number;
+    review_group_id: string | null;
     created_at: string;
   }>;
   roundSections: Array<{
@@ -402,6 +403,7 @@ export function readDemoTuttiFruttiStore(): DemoTuttiFruttiStore {
       rounds: (parsed.rounds ?? defaultStore.rounds).map((round) => ({
         ...round,
         starts_at: round.starts_at ?? null,
+        review_group_id: round.review_group_id ?? null,
       })),
       roundSections: parsed.roundSections ?? defaultStore.roundSections,
       submissions: parsed.submissions ?? defaultStore.submissions,

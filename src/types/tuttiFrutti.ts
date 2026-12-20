@@ -95,6 +95,7 @@ export interface TuttiFruttiRoundRow {
   starts_at: string | null;
   ends_at: string | null;
   finish_count: number;
+  review_group_id: string | null;
   created_at: string;
 }
 
@@ -207,6 +208,7 @@ export interface TuttiFruttiDisplayState {
   sections: TuttiFruttiRoundSectionInfo[];
   groups: TuttiFruttiMatchGroupInfo[];
   submissions: TuttiFruttiDisplaySubmission[];
+  roundScores: TuttiFruttiRoundScoreInfo[];
   serverNow: string;
 }
 
